@@ -10,6 +10,8 @@ Na mentoria, o mentor propôs trocar o banco do projeto `fb-diesel-ia` pelo **Su
 
 Estado atual do projeto: Cloudflare Workers + D1 + Workers AI, com login próprio e 4 testes passando. O commit da versão Cloudflare (`212ec1c`) **ainda não foi enviado** ao GitHub. A `main` remota ainda tem a versão Node.js.
 
+Equipe no GitHub: **Vinicius** (@ViniciusMaia37), **Felipe** (@felipepopsin-lgtm) e **instrutor** (@ibzconsult).
+
 Decisões tomadas:
 
 | Tema | Decisão |
@@ -103,7 +105,7 @@ Será removido: o banco D1 (`migrations/0001_schema.sql`), as sessões e o hash 
 ### Etapa 1: Fundação da equipe (PR #2)
 **Responsável:** Vinicius escreve, Felipe revisa.
 
-- `CLAUDE.md` do projeto (regras acima e comandos), `.github/pull_request_template.md`, `.github/CODEOWNERS` (`* @<instrutor>`).
+- `CLAUDE.md` do projeto (regras acima e comandos), `.github/pull_request_template.md`, `.github/CODEOWNERS` (`* @ibzconsult`).
 - `.github/workflows/ci.yml`: `npm ci`, testes de unidade e gitleaks em todo PR.
 - `docs/arquitetura.md` e **`docs/contratos.md`** com as funções que cada lado expõe, para os dois trabalharem em paralelo:
   - `src/auth`: `exigirUsuario(request, env)` retorna `{ id, email, nome, papel, deveTrocarSenha, accessToken }`; e `exigirAdmin(...)`.

@@ -77,10 +77,10 @@ Texto…
 ```
 
 - `knowledge/legislacao/`: legislação pública.
-  - **Transporte:** RNTRC e Lei 11.442/2007; piso mínimo de frete, CIOT e vale-pedágio; jornada do motorista (Lei 13.103 após a ADI 5322); pesos, dimensões, balança e tacógrafo; seguros obrigatórios, CT-e/MDF-e e produtos perigosos.
+  - **Transporte:** RNTRC e Lei 11.442/2007; CIOT (regras de 2026); piso mínimo de frete; vale-pedágio obrigatório; DC-e; jornada do motorista (Lei 13.103 após a ADI 5322); pesos, dimensões, balança e tacógrafo; seguros obrigatórios, CT-e/MDF-e e produtos perigosos. CIOT, piso, vale-pedágio e DC-e foram conferidos nos textos oficiais (resoluções, portarias, leis e ajustes SINIEF).
   - **Diesel:** ICMS monofásico, PIS/COFINS, Reforma Tributária, biodiesel, especificação ANP, tanque interno, tanque suplementar, ARLA/PROCONVE, preços ANP, premiação de motoristas.
   - **Referência:** fontes oficiais.
-- `knowledge/interno/`: **Método FB**. Fica **fora do Git** por padrão (ver `.gitignore`), mas é enviado ao banco pelo `kb:sync`.
+- `knowledge/interno/`: **Método FB** e **casos de clientes** (por exemplo, a mentoria de CIOT do cliente EVO). Fica **fora do Git** por padrão (ver `.gitignore`), mas é enviado ao banco pelo `kb:sync`.
 
 > Valores como ICMS ad rem, PIS/COFINS, percentual de biodiesel e piso mínimo de frete mudam com frequência. Revise a base periodicamente e atualize `verificado_em`.
 

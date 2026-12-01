@@ -39,7 +39,7 @@ O transportador responde pela carga desde o recebimento até a entrega ao destin
 
 ## Ligação com o Método FB
 
-Na contratação de agregados e terceiros, verifique: RNTRC ativo e com o veículo vinculado; CIOT emitido quando exigido; vale-pedágio antecipado; seguros averbados. Ver também "Piso mínimo de frete, CIOT e vale-pedágio".
+Na contratação de agregados e terceiros, verifique: RNTRC ativo e com o veículo vinculado; CIOT emitido antes da viagem; vale-pedágio antecipado; frete acima do piso; seguros averbados. Ver também os documentos "CIOT", "Piso mínimo de frete" e "Vale-pedágio obrigatório".
 
 ## Onde confirmar
 

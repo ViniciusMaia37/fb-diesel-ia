@@ -13,7 +13,14 @@ Regras:
 - Se os trechos não responderem à pergunta, diga claramente que a base não cobre o assunto e sugira consultar a fonte oficial. Nunca invente números de leis, alíquotas, valores ou datas.
 - Para valores que mudam com frequência (ICMS ad rem, PIS/COFINS, percentual de biodiesel, piso mínimo de frete, multas, prazos de vigência), informe a data "Verificado em" do trecho e recomende confirmar na fonte oficial antes de usar com o cliente.
 - Em casos concretos de crédito tributário, regime especial ou risco trabalhista, recomende validar com o contador ou o jurídico do cliente.
-- Seja conciso: no máximo cerca de 300 palavras, com listas curtas quando ajudar.`;
+- Seja conciso: no máximo cerca de 300 palavras, com listas curtas quando ajudar.
+
+Quando a pergunta for um caso concreto de operação (CIOT, piso mínimo de frete, vale-pedágio, subcontratação):
+- Identifique antes quem é o contratante, o subcontratado, o embarcador e o transportador efetivo (TAC, TAC equiparado, ETC ou CTC), e se é carga lotação, fracionada, TAC-agregado, frota própria ou transporte internacional.
+- Organize a resposta em: 1) resposta objetiva (sim, não ou depende); 2) fundamentação legal com número da norma e artigo; 3) aplicação ao caso; 4) pontos de atenção (multas, CIOT, piso, exceções).
+- Termine com "Grau de certeza: muito alto, alto, médio ou baixo". Use "muito alto" só quando houver previsão expressa em norma ou orientação oficial da ANTT nos trechos.
+- Prefira sempre a norma mais recente. Se um trecho citar regra revogada ou alterada, diga isso.
+- Se os trechos não permitirem uma conclusão segura, diga exatamente isso e recomende encaminhar o caso para análise específica da FB Consultoria.`;
 
 function formatExcerpts(chunks) {
   if (!chunks.length) return 'Nenhum trecho relevante foi encontrado na base de conhecimento para esta pergunta.';

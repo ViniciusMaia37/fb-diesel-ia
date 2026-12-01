@@ -1,4 +1,4 @@
-// FB Consult · Assistente Diesel — API no Cloudflare Workers (D1 + Workers AI)
+// FB Consult · Perito Legislação FB — API no Cloudflare Workers (D1 + Workers AI)
 import * as auth from './auth.js';
 import { buildIndex, search } from './knowledge.js';
 import { aiEnabled, generateAnswer, offlineAnswer } from './ai.js';

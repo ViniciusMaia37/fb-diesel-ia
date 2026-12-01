@@ -1,6 +1,6 @@
-# FB Consult · Assistente Diesel
+# Perito Legislação FB
 
-Chatbot com IA para os consultores da **FB Consult** tirarem dúvidas rápidas sobre a **legislação do diesel** e o **Método FB de gestão de diesel**, sempre com a fonte de cada informação. Roda como um site, aberto por um link no navegador, hospedado **gratuitamente no Cloudflare**.
+Chatbot com IA para os consultores da **FB Consult** tirarem dúvidas rápidas sobre a **legislação do transporte rodoviário de cargas** (ANTT, jornada do motorista, trânsito e pesos, seguros, documentos fiscais, produtos perigosos e diesel) e o **Método FB**, sempre com a fonte de cada informação. O projeto começou como "Assistente Diesel"; o repositório mantém o nome técnico `fb-diesel-ia`. Roda como um site, aberto por um link no navegador, hospedado **gratuitamente no Cloudflare**.
 
 - **Login e senha**, com perfis de **administrador** e **consultor**. O administrador cria os usuários e gera senhas provisórias; a troca é obrigatória no primeiro acesso.
 - **Banco de dados** Cloudflare D1 (SQLite): usuários, sessões, histórico de conversas e base de conhecimento.
@@ -76,10 +76,13 @@ verificado_em: 2026-11-27
 Texto…
 ```
 
-- `knowledge/legislacao/`: legislação pública (ICMS monofásico, PIS/COFINS, Reforma Tributária, biodiesel, especificação ANP, tanque interno, CONTRAN, ARLA/PROCONVE, preços ANP, Lei do Motorista, fontes oficiais).
+- `knowledge/legislacao/`: legislação pública.
+  - **Transporte:** RNTRC e Lei 11.442/2007; piso mínimo de frete, CIOT e vale-pedágio; jornada do motorista (Lei 13.103 após a ADI 5322); pesos, dimensões, balança e tacógrafo; seguros obrigatórios, CT-e/MDF-e e produtos perigosos.
+  - **Diesel:** ICMS monofásico, PIS/COFINS, Reforma Tributária, biodiesel, especificação ANP, tanque interno, tanque suplementar, ARLA/PROCONVE, preços ANP, premiação de motoristas.
+  - **Referência:** fontes oficiais.
 - `knowledge/interno/`: **Método FB**. Fica **fora do Git** por padrão (ver `.gitignore`), mas é enviado ao banco pelo `kb:sync`.
 
-> Valores como ICMS ad rem, PIS/COFINS e percentual de biodiesel mudam com frequência. Revise a base periodicamente e atualize `verificado_em`.
+> Valores como ICMS ad rem, PIS/COFINS, percentual de biodiesel e piso mínimo de frete mudam com frequência. Revise a base periodicamente e atualize `verificado_em`.
 
 ### Como a IA responde
 

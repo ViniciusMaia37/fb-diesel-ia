@@ -6,6 +6,7 @@
 // (src/knowledge.js) e responde sempre com o plano B, mostrando os trechos (src/ai.js).
 import { splitIntoChunks, buildIndex, search } from '../knowledge.js';
 import { offlineAnswer } from '../ai.js';
+import { ErroHttp } from '../comum/erros.js';
 
 const indices = new WeakMap();
 
@@ -36,11 +37,23 @@ function paraKnowledge(doc) {
  * @returns {Promise<{ trechos: number }>}
  */
 export async function indexarDocumento(env, documento) {
+  if (documento?.id === undefined || documento?.id === null) {
+    throw new ErroHttp(400, 'Documento sem id não pode ser indexado.');
+  }
+  if (typeof documento.conteudo !== 'string' || !documento.conteudo.trim()) {
+    throw new ErroHttp(400, 'Documento sem conteúdo não pode ser indexado.');
+  }
   const m = memoria(env);
   const doc = paraKnowledge(documento);
-  m.documentos.set(doc.id, doc);
+  m.documentos.set(doc.id, doc); // substitui os trechos anteriores do mesmo documento
   m.indice = null;
   return { trechos: splitIntoChunks(doc).length };
+}
+
+/** Remove todos os trechos do documento; ele deixa de aparecer na busca. */
+export async function removerDocumento(env, documentoId) {
+  const m = memoria(env);
+  if (m.documentos.delete(documentoId)) m.indice = null;
 }
 
 /**

@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { indexarDocumento, buscarTrechos, gerarResposta } from '../../src/ia/index.js';
+import { indexarDocumento, removerDocumento, buscarTrechos, gerarResposta } from '../../src/ia/index.js';
 import { parseMarkdown } from '../../src/knowledge.js';
-import { assertTrecho } from './formatos.js';
+import { assertTrecho, assertErroHttp } from './formatos.js';
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -34,6 +34,24 @@ test('indexarDocumento devolve a quantidade de trechos', async () => {
   const env = {};
   const r = await indexarDocumento(env, { id: 1, titulo: 'T', categoria: 'C', conteudo: '## A\nTexto um\n\n## B\nTexto dois' });
   assert.deepEqual(r, { trechos: 2 });
+});
+
+test('indexarDocumento: 400 sem id ou sem conteúdo', async () => {
+  await assertErroHttp(indexarDocumento({}, { titulo: 'Sem id', conteudo: '## A\nTexto' }), 400);
+  await assertErroHttp(indexarDocumento({}, { id: 1, titulo: 'Sem conteúdo' }), 400);
+});
+
+test('reindexar substitui os trechos; removerDocumento tira o documento da busca', async () => {
+  const env = {};
+  await indexarDocumento(env, { id: 7, titulo: 'ICMS', categoria: 'Tributário', conteudo: '## Valor\nICMS ad rem de R$ 1,17 por litro' });
+  await indexarDocumento(env, { id: 7, titulo: 'ICMS', categoria: 'Tributário', conteudo: '## Valor\nICMS ad rem de R$ 1,30 por litro' });
+  const antes = await buscarTrechos(env, 'ICMS ad rem litro');
+  assert.equal(antes.length, 1, 'a versão antiga foi substituída');
+  assert.match(antes[0].texto, /1,30/);
+
+  await removerDocumento(env, 7);
+  assert.deepEqual(await buscarTrechos(env, 'ICMS ad rem litro'), []);
+  await removerDocumento(env, 7); // repetir não falha
 });
 
 test('buscarTrechos devolve Trechos ordenados por relevância e respeita o limite', async () => {

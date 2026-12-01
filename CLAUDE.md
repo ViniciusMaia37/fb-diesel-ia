@@ -53,6 +53,17 @@ npm run setup:local              # banco D1 local de teste (até a etapa 5)
 npx wrangler dev --env test      # site local sem IA, em http://localhost:8787
 ```
 
+### Scripts de instalação (npm 11.20 ou mais novo)
+
+O `package.json` libera os scripts de instalação do `esbuild` e do `workerd` (usados pelo `wrangler`) **só nas versões exatas** listadas em `allowScripts`. Se, depois de atualizar o wrangler, o `wrangler dev` reclamar que falta o binário do workerd, rode:
+
+```bash
+npm install-scripts approve esbuild workerd
+npm rebuild esbuild workerd
+```
+
+Faça commit da mudança no `package.json` junto com a atualização do wrangler.
+
 ## Regras de código
 
 - JavaScript puro com módulos ES (`import`/`export`). Sem TypeScript, sem frameworks de frontend e sem bundler além do Wrangler.

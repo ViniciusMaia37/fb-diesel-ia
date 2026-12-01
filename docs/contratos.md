@@ -86,8 +86,11 @@ Todas as consultas rodam **com o token do usuário** (`usuario.accessToken`), en
 
 | Função | Retorno | Observação |
 |---|---|---|
-| `indexarDocumento(env, documento)` | `Promise<{ trechos: number }>` | divide o `Documento` em trechos, gera embeddings e grava. Chamado ao salvar um documento |
+| `indexarDocumento(env, documento)` | `Promise<{ trechos: number }>` | divide o `Documento` em trechos, gera embeddings e grava, substituindo os trechos anteriores do mesmo documento. Chamado ao salvar um documento. 400 se faltar `id` ou `conteudo` |
+| `removerDocumento(env, documentoId)` | `Promise<void>` | apaga todos os trechos do documento, que deixa de aparecer em `buscarTrechos`. Chamado logo depois de `documentos.excluir`. Não falha se o documento já não tiver trechos |
 | `buscarTrechos(env, pergunta, { limite = 6 } = {})` | `Promise<Trecho[]>` | ordenados por `relevancia` decrescente; no máximo `limite` |
 | `gerarResposta(env, historico, trechos, aoReceberTexto)` | `Promise<{ texto: string, origem: 'ia' \| 'trechos' }>` | chama `aoReceberTexto(pedaco)` a cada pedaço. `origem: 'trechos'` quando a IA está desligada ou sem cota (plano B) |
+
+Na versão real (etapa 4a), a tabela `document_chunks` também deve ter chave estrangeira para `documents` com `ON DELETE CASCADE`, e `buscar_trechos` deve ignorar documentos excluídos. Assim, um documento apagado nunca reaparece nas respostas, mesmo que `removerDocumento` não seja chamado.
 
 `historico` é `MensagemHistorico[]` e termina com a pergunta atual. As citações `[1]`, `[2]` na resposta referem-se à posição do trecho em `trechos` (começando em 1).

@@ -7,5 +7,5 @@ useDefault = true
 
 [allowlist]
 description = "Senhas fictícias usadas nos testes automatizados"
-paths = ['''^test/''']
-regexes = ['''Provisoria123''', '''NovaSenha2026''', '''Consultor2026''', '''errada123''', '''Segredo2026''', '''TesteLocal2026''']
+# Só os valores exatos abaixo são liberados; qualquer outro segredo, inclusive em test/, é bloqueado.
+regexes =['''Provisoria123''', '''NovaSenha2026''', '''Consultor2026''', '''errada123''', '''Segredo2026''', '''TesteLocal2026''']

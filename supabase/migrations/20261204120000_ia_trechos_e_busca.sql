@@ -44,8 +44,9 @@ create policy "document_chunks: usuários logados leem"
   to authenticated
   using (true);
 
-revoke all on public.document_chunks from anon;
-revoke insert, update, delete, truncate on public.document_chunks from authenticated;
+revoke all on public.document_chunks from public, anon, authenticated;
+grant select on public.document_chunks to authenticated;
+grant select, insert, delete on public.document_chunks to service_role;
 
 -- ---------------------------------------------------------------------------
 -- Substitui todos os trechos de um documento numa única transação.
@@ -61,15 +62,17 @@ as $$
 declare
   v_total integer;
 begin
+  -- Serializa reindexações simultâneas do mesmo documento até o fim da transação.
+  perform pg_catalog.pg_advisory_xact_lock(p_documento_id);
   delete from public.document_chunks where documento_id = p_documento_id;
 
   insert into public.document_chunks
     (documento_id, ordem, documento_titulo, secao, categoria, fonte, url, verificado_em, texto, embedding)
   select p_documento_id, t.ordem, t.documento_titulo, t.secao, t.categoria, t.fonte, t.url,
-         t.verificado_em, t.texto, (t.embedding)::text::extensions.vector(1024)
+         nullif(btrim(t.verificado_em), '')::date, t.texto, (t.embedding)::text::extensions.vector(1024)
   from jsonb_to_recordset(coalesce(p_trechos, '[]'::jsonb)) as t(
     ordem integer, documento_titulo text, secao text, categoria text, fonte text,
-    url text, verificado_em date, texto text, embedding jsonb
+    url text, verificado_em text, texto text, embedding jsonb
   );
 
   get diagnostics v_total = row_count;
@@ -105,24 +108,25 @@ language sql
 stable
 security invoker
 set search_path = public, extensions
+set hnsw.ef_search = 200
 as $$
   with parametros as (
     select greatest(1, least(coalesce(p_limite, 6), 50)) as limite,
            -- palavras da pergunta ligadas por OU (a pergunta raramente tem todas as palavras do trecho)
-           nullif(replace(plainto_tsquery('portuguese', coalesce(p_texto, ''))::text, '&', '|'), '') as consulta
+           nullif(replace(plainto_tsquery('portuguese', coalesce(p_texto, ''))::text, '&', '|'), '')::tsquery as consulta
   ),
   por_vetor as (
     select c.id, row_number() over (order by c.embedding <=> p_embedding) as posicao
     from public.document_chunks c
+    where p_embedding is not null
     order by c.embedding <=> p_embedding
     limit (select limite * 4 from parametros)
   ),
   por_texto as (
-    select c.id, row_number() over (order by ts_rank_cd(c.busca, q.tsq) desc) as posicao
-    from public.document_chunks c,
-         (select to_tsquery('portuguese', consulta) as tsq from parametros where consulta is not null) q
-    where c.busca @@ q.tsq
-    order by ts_rank_cd(c.busca, q.tsq) desc
+    select c.id, row_number() over (order by ts_rank_cd(c.busca, p.consulta) desc, c.id) as posicao
+    from public.document_chunks c cross join parametros p
+    where c.busca @@ p.consulta
+    order by ts_rank_cd(c.busca, p.consulta) desc, c.id
     limit (select limite * 4 from parametros)
   ),
   combinados as (

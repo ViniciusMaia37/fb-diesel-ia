@@ -46,3 +46,14 @@ export async function removerTrechos(env, documentoId) {
   const { error } = await cliente(env).from('document_chunks').delete().eq('documento_id', documentoId);
   if (error) throw falhou('apagar os trechos', error);
 }
+
+/** Busca híbrida (função SQL buscar_trechos). Devolve as linhas ordenadas por relevância. */
+export async function buscarNoBanco(env, embedding, texto, limite) {
+  const { data, error } = await cliente(env).rpc('buscar_trechos', {
+    p_embedding: embedding,
+    p_texto: texto,
+    p_limite: limite,
+  });
+  if (error) throw falhou('buscar os trechos', error);
+  return data || [];
+}

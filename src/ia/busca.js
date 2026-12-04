@@ -10,7 +10,12 @@ import { buscarNoBanco } from './armazenamento.js';
 export async function buscarTrechosNoBanco(env, pergunta, { limite = 6 } = {}) {
   const texto = String(pergunta || '').trim();
   if (!texto) return [];
-  const [embedding] = await gerarEmbeddings(env, [texto]);
+  let embedding = null;
+  try {
+    [embedding] = await gerarEmbeddings(env, [texto]);
+  } catch (erro) {
+    console.warn('[IA] usando busca por texto após falha no embedding:', erro?.message ?? erro);
+  }
   const linhas = await buscarNoBanco(env, embedding, texto, limite);
   return linhas.map((l) => ({
     documentoId: l.documento_id,

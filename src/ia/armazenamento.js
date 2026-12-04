@@ -57,3 +57,10 @@ export async function buscarNoBanco(env, embedding, texto, limite) {
   if (error) throw falhou('buscar os trechos', error);
   return data || [];
 }
+
+/** Devolve os ids reais dos documentos esperados na avaliação. */
+export async function listarIdsDosDocumentos(env, slugs) {
+  const { data, error } = await cliente(env).from('documents').select('id,slug').in('slug', slugs);
+  if (error) throw falhou('ler os ids dos documentos', error);
+  return new Map((data || []).map(({ id, slug }) => [String(id), slug]));
+}

@@ -2,8 +2,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { buscarTrechos } from '../../src/ia/index.js';
-import { avaliar, documentosDaBase, perguntasDeAvaliacao, META } from '../../scripts/avaliar-busca.js';
-import { indexarDocumento } from '../../src/ia/index.js';
+import { avaliarEmMemoria, avaliarNoBanco, documentosDaBase, perguntasDeAvaliacao, META } from '../../scripts/avaliar-busca.js';
 
 const fetchOriginal = globalThis.fetch;
 afterEach(() => {
@@ -69,14 +68,43 @@ test('buscarTrechos com banco: erro do Supabase vira erro com mensagem clara', a
   await assert.rejects(buscarTrechos(envBanco([]), 'CIOT'), /Falha ao buscar os trechos/);
 });
 
+test('falha na geração do embedding mantém a busca por texto no banco', async () => {
+  const env = envBanco([]);
+  env.AI.run = async () => { throw new Error('cota de embeddings esgotada'); };
+  globalThis.fetch = async (url, opcoes) => {
+    assert.match(String(url), /\/rpc\/buscar_trechos$/);
+    assert.deepEqual(JSON.parse(opcoes.body), { p_embedding: null, p_texto: 'CIOT', p_limite: 6 });
+    return Response.json([{ documento_id: 73, documento_titulo: 'CIOT', secao: 'Emissão', texto: 'Regra', relevancia: 0.016 }]);
+  };
+
+  const trechos = await buscarTrechos(env, 'CIOT');
+  assert.equal(trechos[0].documentoId, 73);
+});
+
+test('avaliação no banco exige configuração e usa o slug associado ao id real', async () => {
+  const perguntas = [{ pergunta: 'Quem emite o CIOT?', esperado: 'legislacao/ciot' }];
+  await assert.rejects(avaliarNoBanco({}, perguntas), /configure SUPABASE_URL/);
+  globalThis.fetch = async (url) => {
+    const pedido = new URL(url);
+    if (pedido.pathname.endsWith('/documents')) {
+      assert.equal(pedido.searchParams.get('select'), 'id,slug');
+      assert.equal(pedido.searchParams.get('slug'), 'in.(legislacao/ciot)');
+      return Response.json([{ id: 73, slug: 'legislacao/ciot' }]);
+    }
+    assert.match(pedido.pathname, /\/rpc\/buscar_trechos$/);
+    return Response.json([{ documento_id: 73, documento_titulo: 'CIOT', texto: 'Regra', relevancia: 0.032 }]);
+  };
+
+  const resultado = await avaliarNoBanco(envBanco([]), perguntas);
+  assert.equal(resultado.acertos, 1);
+  assert.deepEqual(resultado.resultados[0].encontrados, ['legislacao/ciot']);
+});
+
 test(`conjunto de avaliação em memória atinge a meta (${META}/15)`, async () => {
   const docs = documentosDaBase();
-  const env = {};
-  for (const d of docs) await indexarDocumento(env, d);
-  const porId = new Map(docs.map((d) => [d.id, d.slug]));
   const perguntas = perguntasDeAvaliacao();
   assert.equal(perguntas.length, 15);
   assert.ok(perguntas.every((p) => docs.some((d) => d.slug === p.esperado)), 'todo documento esperado existe na base');
-  const r = await avaliar(env, perguntas, (id) => porId.get(id));
+  const r = await avaliarEmMemoria(perguntas);
   assert.ok(r.acertos >= META, `acertou ${r.acertos}/15`);
 });

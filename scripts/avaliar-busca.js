@@ -5,11 +5,12 @@
 //   node scripts/avaliar-busca.js --banco   busca híbrida no Supabase de desenvolvimento
 //                                           (usa .dev.vars e a Workers AI da sua conta; rode
 //                                           antes a reindexação da base no mesmo banco)
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseMarkdown } from '../src/knowledge.js';
 import { indexarDocumento, buscarTrechos } from '../src/ia/index.js';
+import { bancoConfigurado, listarIdsDosDocumentos } from '../src/ia/armazenamento.js';
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const META = 13;
@@ -53,36 +54,51 @@ export async function avaliar(env, perguntas, slugDoDocumento) {
   return { acertos: resultados.filter((r) => r.acertou).length, total: perguntas.length, resultados };
 }
 
-async function principal() {
+export async function avaliarEmMemoria(perguntas) {
   const docs = documentosDaBase();
-  const porId = new Map(docs.map((d) => [d.id, d.slug]));
-  let env = {};
-  let encerrar = async () => {};
+  const porId = new Map(docs.map((d) => [String(d.id), d.slug]));
+  const env = {};
+  for (const doc of docs) await indexarDocumento(env, doc);
+  return avaliar(env, perguntas, (id) => porId.get(String(id)) ?? String(id));
+}
+
+export async function avaliarNoBanco(env, perguntas) {
+  if (!bancoConfigurado(env) || typeof env.AI?.run !== 'function') {
+    throw new Error('Para usar --banco, configure SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY e o binding AI.');
+  }
+  const slugs = [...new Set(perguntas.map((p) => p.esperado))];
+  const porId = await listarIdsDosDocumentos(env, slugs);
+  return avaliar(env, perguntas, (id) => porId.get(String(id)) ?? String(id));
+}
+
+async function principal() {
+  const perguntas = perguntasDeAvaliacao();
+  let r;
 
   if (process.argv.includes('--banco')) {
     // .dev.vars (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY) e a Workers AI remota da sua conta
     const { getPlatformProxy } = await import('wrangler');
     const proxy = await getPlatformProxy();
-    env = proxy.env;
-    encerrar = () => proxy.dispose();
-    console.log('Modo banco: busca híbrida no Supabase configurado em .dev.vars.');
-    console.log('Os ids do banco precisam corresponder à ordem alfabética dos arquivos (ou ajuste porId).\n');
+    try {
+      console.log('Modo banco: busca no Supabase configurado em .dev.vars.\n');
+      r = await avaliarNoBanco(proxy.env, perguntas);
+    } finally {
+      await proxy.dispose();
+    }
   } else {
-    for (const d of docs) await indexarDocumento(env, d);
     console.log('Modo memória: busca BM25 (sem rede).\n');
+    r = await avaliarEmMemoria(perguntas);
   }
 
-  const r = await avaliar(env, perguntasDeAvaliacao(), (id) => porId.get(Number(id)) ?? String(id));
   for (const x of r.resultados) {
     console.log(`${x.acertou ? 'OK  ' : 'ERRO'} ${x.pergunta}`);
     if (!x.acertou) console.log(`     esperado: ${x.esperado}\n     veio:     ${x.encontrados.join(', ') || '(nada)'}`);
   }
   console.log(`\nAcertos: ${r.acertos}/${r.total} (meta: ${META}/${r.total}) ${r.acertos >= META ? '✔' : '✘'}`);
-  await encerrar();
   process.exitCode = r.acertos >= META ? 0 : 1;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   principal().catch((err) => {
     console.error(err);
     process.exitCode = 1;

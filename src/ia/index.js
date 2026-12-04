@@ -1,12 +1,13 @@
 // Módulo de IA embarcada (dono: Felipe) — contrato em docs/contratos.md
 //
-// VERSÃO PROVISÓRIA (stub). Será substituída nas etapas 4a, 4b e 4c por:
-//   embeddings @cf/baai/bge-m3 + pgvector (função SQL buscar_trechos) + Workers AI em streaming.
-// Enquanto isso: guarda os trechos em memória (presos ao objeto `env`), busca por BM25
-// (src/knowledge.js) e responde sempre com o plano B, mostrando os trechos (src/ai.js).
+// Indexação e busca ainda são VERSÃO PROVISÓRIA (stub), que será substituída nas etapas 4a e 4b por
+//   embeddings @cf/baai/bge-m3 + pgvector (função SQL buscar_trechos).
+// Enquanto isso: guarda os trechos em memória (presos ao objeto `env`) e busca por BM25 (src/knowledge.js).
+// A resposta (etapa 4c) já é a versão real: src/ia/resposta.js (Workers AI ou Gemini, com plano B).
 import { splitIntoChunks, buildIndex, search } from '../knowledge.js';
-import { offlineAnswer } from '../ai.js';
 import { ErroHttp } from '../comum/erros.js';
+
+export { gerarResposta } from './resposta.js';
 
 const indices = new WeakMap();
 
@@ -74,15 +75,4 @@ export async function buscarTrechos(env, pergunta, { limite = 6 } = {}) {
     texto: c.text,
     relevancia: c.score,
   }));
-}
-
-/**
- * Gera a resposta. O stub sempre usa o plano B (trechos da base), como quando a IA está sem cota.
- * @returns {Promise<{ texto: string, origem: 'ia'|'trechos' }>}
- */
-export async function gerarResposta(env, historico, trechos, aoReceberTexto = () => {}) {
-  const chunks = trechos.map((t) => ({ docTitle: t.documentoTitulo, heading: t.secao, text: t.texto }));
-  const texto = offlineAnswer(chunks, 'off');
-  aoReceberTexto(texto);
-  return { texto, origem: 'trechos' };
 }

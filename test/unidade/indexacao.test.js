@@ -6,7 +6,7 @@ import {
   dividirEmTrechos, textoParaEmbedding, gerarEmbeddings, MAX_CARACTERES_TRECHO, DIMENSOES, MODELO_EMBEDDING,
 } from '../../src/ia/indexacao.js';
 import { bancoConfigurado } from '../../src/ia/armazenamento.js';
-import { indexarDocumento, removerDocumento, reindexarTudo } from '../../src/ia/index.js';
+import { buscarTrechos, indexarDocumento, removerDocumento, reindexarTudo } from '../../src/ia/index.js';
 
 const fetchOriginal = globalThis.fetch;
 afterEach(() => {
@@ -129,6 +129,16 @@ test('indexarDocumento com banco: erro do Supabase vira erro com mensagem clara'
   await assert.rejects(indexarDocumento(ENV_BANCO(), DOC), /Falha ao gravar os trechos: violates foreign key/);
 });
 
+test('valida título, data e trechos antes de indexar no banco', async () => {
+  const pedidos = supabaseFalso();
+  const env = ENV_BANCO();
+  for (const alteracao of [{ titulo: ' ' }, { verificadoEm: '2026-02-30' }, { conteudo: '## Título sem texto' }]) {
+    await assert.rejects(indexarDocumento(env, { ...DOC, ...alteracao }), (e) => e.status === 400);
+  }
+  assert.equal(pedidos.length, 0);
+  assert.equal(env.AI.chamadas.length, 0);
+});
+
 test('indexarDocumento continua validando id e conteúdo (400) antes de chamar o banco', async () => {
   const pedidos = supabaseFalso();
   await assert.rejects(indexarDocumento(ENV_BANCO(), { titulo: 'Sem id', conteudo: '## A\nx' }), (e) => e.status === 400);
@@ -142,6 +152,26 @@ test('removerDocumento com banco apaga os trechos do documento', async () => {
   assert.equal(pedidos.length, 1);
   assert.equal(pedidos[0].metodo, 'DELETE');
   assert.match(pedidos[0].url, /\/rest\/v1\/document_chunks\?documento_id=eq\.42$/);
+});
+
+test('sem binding AI, a remoção limpa a memória mesmo com variáveis do Supabase', async () => {
+  const pedidos = supabaseFalso();
+  const env = { ...ENV_BANCO(), AI: undefined };
+  await indexarDocumento(env, DOC);
+  assert.ok((await buscarTrechos(env, 'emitente')).length > 0);
+  await removerDocumento(env, DOC.id);
+  assert.deepEqual(await buscarTrechos(env, 'emitente'), []);
+  assert.equal(pedidos.length, 0);
+});
+
+test('a indexação no banco mantém os trechos disponíveis em memória', async () => {
+  supabaseFalso({ status: 200, corpo: 3 });
+  const env = ENV_BANCO();
+  await indexarDocumento(env, DOC);
+  const ai = env.AI;
+  env.AI = undefined;
+  assert.ok((await buscarTrechos(env, 'emitente')).some((trecho) => trecho.documentoId === DOC.id));
+  env.AI = ai;
 });
 
 test('reindexarTudo indexa todos, informa o progresso e não para no documento com erro', async () => {

@@ -47,13 +47,14 @@ export async function indexarDocumento(env, documento) {
   if (typeof documento.conteudo !== 'string' || !documento.conteudo.trim()) {
     throw new ErroHttp(400, 'Documento sem conteúdo não pode ser indexado.');
   }
-  if (bancoConfigurado(env) && env.AI) return indexarNoBanco(env, documento);
+  const noBanco = bancoConfigurado(env) && env.AI ? await indexarNoBanco(env, documento) : null;
 
+  // Mantém a busca em memória disponível durante a transição para o banco.
   const m = memoria(env);
   const doc = paraKnowledge(documento);
   m.documentos.set(doc.id, doc); // substitui os trechos anteriores do mesmo documento
   m.indice = null;
-  return { trechos: splitIntoChunks(doc).length };
+  return noBanco ?? { trechos: splitIntoChunks(doc).length };
 }
 
 /**
@@ -71,16 +72,20 @@ export async function reindexarTudo(env, documentos, aoProgredir = () => {}) {
     } catch (err) {
       falhas.push({ id: doc?.id ?? null, titulo: doc?.titulo ?? null, erro: err.message });
     }
-    aoProgredir({ feitos: i + 1, total: documentos.length, titulo: doc?.titulo ?? '' });
+    try {
+      await aoProgredir({ feitos: i + 1, total: documentos.length, titulo: doc?.titulo ?? '' });
+    } catch (err) {
+      console.warn('[IA] falha ao informar progresso da indexação:', err?.message ?? err);
+    }
   }
   return { documentos: documentos.length - falhas.length, trechos, falhas };
 }
 
 /** Remove todos os trechos do documento; ele deixa de aparecer na busca. */
 export async function removerDocumento(env, documentoId) {
-  if (bancoConfigurado(env)) return removerTrechos(env, documentoId);
-  const m = memoria(env);
-  if (m.documentos.delete(documentoId)) m.indice = null;
+  if (bancoConfigurado(env) && env.AI) await removerTrechos(env, documentoId);
+  const m = indices.get(env);
+  if (m?.documentos.delete(documentoId)) m.indice = null;
 }
 
 /**

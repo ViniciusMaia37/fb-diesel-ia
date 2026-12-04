@@ -2,6 +2,7 @@
 // Divide o documento em trechos, gera os embeddings com Workers AI (@cf/baai/bge-m3)
 // e grava em document_chunks pelo Supabase.
 import { splitIntoChunks } from '../knowledge.js';
+import { ErroHttp } from '../comum/erros.js';
 import { substituirTrechos } from './armazenamento.js';
 
 export const MODELO_EMBEDDING = '@cf/baai/bge-m3';
@@ -28,8 +29,19 @@ function quebrar(texto, max) {
       continue;
     }
     // Parágrafo enorme: quebra por frases e, em último caso, corta no limite
-    for (const frase of paragrafo.split(/(?<=[.;:!?])\s+/)) {
-      for (let i = 0; i < frase.length; i += max) adicionar(frase.slice(i, i + max), ' ');
+    const frases = paragrafo.split(/(?<=[.;:!?])(\s+)/);
+    for (let i = 0; i < frases.length; i += 2) {
+      let frase = frases[i];
+      let separador = i === 0 ? '\n\n' : frases[i - 1];
+      while (frase.length > max) {
+        const quebra = frase.slice(0, max + 1).search(/\s+\S*$/u);
+        let corte = quebra > 0 ? quebra : max;
+        if (/[\uD800-\uDBFF]/.test(frase[corte - 1])) corte -= 1;
+        adicionar(frase.slice(0, corte), separador);
+        frase = frase.slice(corte).trimStart();
+        separador = quebra > 0 ? ' ' : '';
+      }
+      if (frase) adicionar(frase, separador);
     }
   }
   if (atual) partes.push(atual);
@@ -72,6 +84,7 @@ export async function gerarEmbeddings(env, textos) {
       if (!Array.isArray(v) || v.length !== DIMENSOES) {
         throw new Error(`Embedding com ${v?.length} dimensões; esperava ${DIMENSOES}.`);
       }
+      if (!v.every(Number.isFinite)) throw new Error('Embedding contém valores não numéricos ou não finitos.');
       vetores.push(v);
     }
   }
@@ -80,7 +93,18 @@ export async function gerarEmbeddings(env, textos) {
 
 /** Indexa um documento no banco, substituindo os trechos anteriores. */
 export async function indexarNoBanco(env, documento) {
+  if (typeof documento.titulo !== 'string' || !documento.titulo.trim()) {
+    throw new ErroHttp(400, 'Documento sem título.');
+  }
+  const verificadoEm = typeof documento.verificadoEm === 'string' ? documento.verificadoEm.trim() : documento.verificadoEm;
+  if (verificadoEm != null && verificadoEm !== '') {
+    const data = new Date(`${verificadoEm}T00:00:00Z`);
+    if (typeof verificadoEm !== 'string' || Number.isNaN(data.getTime()) || data.toISOString().slice(0, 10) !== verificadoEm) {
+      throw new ErroHttp(400, 'Data de verificação inválida. Use AAAA-MM-DD.');
+    }
+  }
   const trechos = dividirEmTrechos(documento);
+  if (!trechos.length) throw new ErroHttp(400, 'Documento sem trechos de texto para indexar.');
   const vetores = await gerarEmbeddings(env, trechos.map((t) => textoParaEmbedding(documento, t)));
   const linhas = trechos.map((t, i) => ({
     ordem: t.ordem,
@@ -89,7 +113,7 @@ export async function indexarNoBanco(env, documento) {
     categoria: documento.categoria ?? null,
     fonte: documento.fonte ?? null,
     url: documento.url ?? null,
-    verificado_em: documento.verificadoEm || null,
+    verificado_em: verificadoEm || null,
     texto: t.texto,
     embedding: vetores[i],
   }));

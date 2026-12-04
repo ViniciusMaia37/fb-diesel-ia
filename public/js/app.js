@@ -1,4 +1,4 @@
-// FB Consult · Assistente Diesel — frontend (HTML/CSS/JS puro)
+// FB Consult · Perito Legislação FB — frontend (HTML/CSS/JS puro)
 import { renderMarkdown, escapeHtml } from './markdown.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -17,8 +17,10 @@ const state = {
 };
 
 const SUGGESTIONS = [
+  ['ANTT', 'Quando o CIOT é obrigatório e quem deve emitir?'],
+  ['Jornada', 'O tempo de espera para carga e descarga conta como jornada do motorista?'],
+  ['Balança', 'Qual a tolerância de peso na balança por eixo e no peso total?'],
   ['ICMS', 'Qual o valor atual do ICMS ad rem do diesel e como a transportadora aproveita o crédito?'],
-  ['Biodiesel', 'Qual o percentual de biodiesel obrigatório hoje e quando muda para B16?'],
   ['Tanque interno', 'O que a transportadora precisa para ter um ponto de abastecimento (tanque interno) regular?'],
   ['Método FB', 'Como calcular a taxa de retorno do programa de premiação dos motoristas?'],
 ];
@@ -274,7 +276,7 @@ function setView(view) {
   $('#screen-app').classList.remove('sidebar-open');
   if (view === 'chat') {
     const conv = state.conversations.find((c) => c.id === state.currentId);
-    $('#topbar-title').textContent = conv ? conv.title : 'Assistente Diesel';
+    $('#topbar-title').textContent = conv ? conv.title : 'Perito Legislação FB';
     $('#composer-input').focus();
   } else if (view === 'sources') {
     $('#topbar-title').textContent = 'Fontes';
@@ -382,7 +384,7 @@ function newChat() {
   renderConversationList();
   renderWelcome();
   if (state.view !== 'chat') setView('chat');
-  $('#topbar-title').textContent = 'Assistente Diesel';
+  $('#topbar-title').textContent = 'Perito Legislação FB';
   $('#screen-app').classList.remove('sidebar-open');
   $('#composer-input').focus();
 }
@@ -415,9 +417,9 @@ function renderWelcome() {
   const first = (state.user?.name || '').split(' ')[0];
   $('#chat').innerHTML = `
     <div class="welcome">
-      <p class="kicker kicker--dark">ASSISTENTE DIESEL · FB CONSULT</p>
+      <p class="kicker kicker--dark">PERITO LEGISLAÇÃO · FB CONSULT</p>
       <h2>Olá${first ? `, ${escapeHtml(first)}` : ''}. Qual a dúvida de hoje?</h2>
-      <p>Pergunte sobre tributação do diesel, regras da ANP e do CONTRAN, biodiesel, ARLA ou o Método FB. As respostas trazem a fonte de cada informação.</p>
+      <p>Pergunte sobre a legislação do transporte rodoviário de cargas: ANTT, jornada do motorista, trânsito e pesos, seguros, documentos, diesel e o Método FB. As respostas trazem a fonte de cada informação.</p>
       <div class="suggestions">
         ${SUGGESTIONS.map(([tag, q]) => `
           <button class="suggestion" data-q="${escapeHtml(q)}"><strong>${escapeHtml(tag)}</strong><span>${escapeHtml(q)}</span></button>`).join('')}

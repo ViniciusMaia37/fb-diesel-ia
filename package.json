@@ -14,7 +14,9 @@
     "admin:create:local": "node scripts/create-admin.js --local",
     "admin:create:remote": "node scripts/create-admin.js --remote",
     "setup:local": "npm run db:migrate:local && npm run kb:sync:local && npm run admin:create:local",
-    "test": "node --test test/"
+    "test": "npm run test:unidade && npm run test:e2e",
+    "test:unidade": "node --test \"test/unidade/*.test.js\" \"test/contratos/*.test.js\"",
+    "test:e2e": "node --test \"test/e2e/*.test.js\""
   },
   "engines": {
     "node": ">=22.13"
@@ -25,5 +27,8 @@
   "allowScripts": {
     "esbuild@0.28.2": true,
     "workerd@1.20261123.1": true
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0"
   }
 }

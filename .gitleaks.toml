@@ -1,0 +1,11 @@
+# Configuração do gitleaks (verificador de segredos do CI).
+# Usa as regras padrão e libera só as senhas FICTÍCIAS dos testes automatizados.
+# Nunca coloque um segredo real em test/: esta exceção vale apenas para os valores abaixo.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Senhas fictícias usadas nos testes automatizados"
+# Só os valores exatos abaixo são liberados; qualquer outro segredo, inclusive em test/, é bloqueado.
+regexes =['''Provisoria123''', '''NovaSenha2026''', '''Consultor2026''', '''errada123''', '''Segredo2026''', '''TesteLocal2026''']

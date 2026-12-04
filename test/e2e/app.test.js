@@ -5,9 +5,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { ROOT } from '../scripts/lib.js';
-import { buildIndex, search, parseMarkdown } from '../src/knowledge.js';
-import { hashPassword, verifyPassword } from '../src/auth.js';
+import { ROOT } from '../../scripts/lib.js';
 
 const PORT = 8799;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -149,32 +147,11 @@ test('fluxo completo: admin, consultor, chat e histórico', async () => {
   // telas estáticas servidas
   const page = await fetch(BASE + '/');
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /Assistente Diesel/);
+  assert.match(await page.text(), /Perito Legislação FB/);
 });
 
 test('bloqueio após 5 tentativas erradas', async () => {
   const c = client();
   for (let i = 0; i < 5; i++) await c('/api/auth/login', { method: 'POST', body: { username: 'ninguem', password: 'errada123' } });
   assert.equal((await c('/api/auth/login', { method: 'POST', body: { username: 'ninguem', password: 'errada123' } })).status, 429);
-});
-
-test('senhas: hash e verificação', async () => {
-  const h = await hashPassword('Segredo2026');
-  assert.ok(await verifyPassword('Segredo2026', h));
-  assert.ok(!(await verifyPassword('segredo2026', h)));
-});
-
-test('busca encontra os documentos certos', async () => {
-  const { readdirSync, readFileSync } = await import('node:fs');
-  const dir = path.join(ROOT, 'knowledge', 'legislacao');
-  const docs = readdirSync(dir).map((f, i) => {
-    const { meta, body } = parseMarkdown(readFileSync(path.join(dir, f), 'utf8'));
-    return { id: i, title: meta.titulo, category: meta.categoria, content: body };
-  });
-  const index = buildIndex(docs);
-  const top = (q) => search(index, q, 3).map((c) => c.docTitle).join(' | ');
-  assert.match(top('percentual de biodiesel B15'), /biodiesel/i);
-  assert.match(top('capacidade máxima tanque suplementar caminhão'), /suplementar/i);
-  assert.match(top('crédito PIS COFINS transportadora lucro real'), /PIS/i);
-  assert.match(top('ARLA consumo emulador'), /ARLA/i);
 });

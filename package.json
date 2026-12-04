@@ -1,19 +1,15 @@
 {
   "name": "fb-diesel-ia",
   "version": "2.0.0",
-  "description": "Assistente de IA da FB Consult para consulta da legislação e do Método FB de gestão de diesel (Cloudflare Workers + D1 + Workers AI)",
+  "description": "Perito Legislação FB: IA da FB Consult sobre legislação do transporte (Cloudflare Workers + Supabase + Workers AI)",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
+    "dev:test": "wrangler dev --env test",
     "deploy": "wrangler deploy",
-    "db:migrate:local": "wrangler d1 migrations apply fb-diesel-ia --local",
-    "db:migrate:remote": "wrangler d1 migrations apply fb-diesel-ia --remote",
-    "kb:sync:local": "node scripts/kb-sync.js --local",
-    "kb:sync:remote": "node scripts/kb-sync.js --remote",
-    "admin:create:local": "node scripts/create-admin.js --local",
-    "admin:create:remote": "node scripts/create-admin.js --remote",
-    "setup:local": "npm run db:migrate:local && npm run kb:sync:local && npm run admin:create:local",
+    "kb:sync": "node scripts/kb-sync.js",
+    "admin:create": "node scripts/create-admin.js",
     "test": "npm run test:unidade && npm run test:e2e",
     "test:unidade": "node --test \"test/unidade/*.test.js\" \"test/contratos/*.test.js\"",
     "test:e2e": "node --test \"test/e2e/*.test.js\""

@@ -55,7 +55,7 @@ function showScreen(name) {
     const f = $('#login-form');
     f.reset();
     $('.form-error', f).hidden = true;
-    setTimeout(() => f.username.focus(), 0);
+    setTimeout(() => f.email.focus(), 0);
   }
   if (name === 'password') {
     const f = $('#password-form');
@@ -81,9 +81,16 @@ function toast(msg, isError = false) {
   toastTimer = setTimeout(() => (el.hidden = true), 3200);
 }
 
+// Datas do banco: "AAAA-MM-DD" (só data) ou ISO com fuso ("2026-12-04T15:00:00+00:00")
+function parseDate(iso) {
+  if (iso.length === 10) return new Date(`${iso}T12:00:00`);
+  if (/[zZ]|[+-]\d{2}:?\d{2}$/.test(iso)) return new Date(iso);
+  return new Date(iso.replace(' ', 'T') + 'Z');
+}
+
 function fmtDate(iso, withTime = false) {
   if (!iso) return '—';
-  const d = new Date(iso.length === 10 ? `${iso}T12:00:00` : iso.replace(' ', 'T') + 'Z');
+  const d = parseDate(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return withTime
     ? d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -190,7 +197,7 @@ $('#login-form').addEventListener('submit', async (ev) => {
   btn.disabled = true;
   btn.textContent = 'Entrando…';
   try {
-    await api('/api/auth/login', { method: 'POST', body: { username: f.username.value, password: f.password.value } });
+    await api('/api/auth/login', { method: 'POST', body: { email: f.email.value, password: f.password.value } });
     await boot();
   } catch (err) {
     formError(f, err.message);
@@ -298,7 +305,7 @@ async function loadConversations() {
 }
 
 function groupLabel(iso) {
-  const d = new Date(iso.replace(' ', 'T') + 'Z');
+  const d = parseDate(iso);
   const today = new Date();
   const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
   const diffDays = (start - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86_400_000;
@@ -709,12 +716,12 @@ async function loadUsers() {
   const { users } = await api('/api/admin/users');
   adminUsers = users;
   $('#users-table').innerHTML = `
-    <thead><tr><th>Nome</th><th>Usuário</th><th>Perfil</th><th>Status</th><th>Último acesso</th><th></th></tr></thead>
+    <thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Status</th><th>Último acesso</th><th></th></tr></thead>
     <tbody>
       ${users.map((u) => `
         <tr data-id="${u.id}">
           <td><strong>${escapeHtml(u.name)}</strong>${u.id === state.user.id ? ' <span class="badge">você</span>' : ''}</td>
-          <td class="mono">${escapeHtml(u.username)}</td>
+          <td class="mono">${escapeHtml(u.email)}</td>
           <td>${u.role === 'admin' ? 'Administrador' : 'Consultor'}</td>
           <td><span class="status ${u.active ? '' : 'is-off'}">${u.active ? (u.mustChangePassword ? 'Aguardando 1º acesso' : 'Ativo') : 'Desativado'}</span></td>
           <td>${fmtDate(u.lastLoginAt, true)}</td>
@@ -734,13 +741,13 @@ function showTempPassword(title, user, password) {
     title,
     body: `
       <p class="modal-text">Repasse estes dados a <strong>${escapeHtml(user.name)}</strong> por um canal seguro. A senha provisória <strong>não será exibida novamente</strong>, e a troca será exigida no primeiro acesso.</p>
-      <dl class="doc-meta doc-meta--flush"><dt>Usuário</dt><dd class="mono">${escapeHtml(user.username)}</dd></dl>
+      <dl class="doc-meta doc-meta--flush"><dt>E-mail</dt><dd class="mono">${escapeHtml(user.email)}</dd></dl>
       <div class="secret"><code>${escapeHtml(password)}</code><button type="button" class="btn btn-secondary btn-sm" id="copy-secret">Copiar</button></div>`,
     actions: [{ label: 'Concluído', className: 'btn-primary' }],
   });
   $('#copy-secret').addEventListener('click', async () => {
     try {
-      await navigator.clipboard.writeText(`Usuário: ${user.username}\nSenha provisória: ${password}`);
+      await navigator.clipboard.writeText(`E-mail: ${user.email}\nSenha provisória: ${password}`);
       toast('Copiado.');
     } catch {
       toast('Não foi possível copiar. Selecione e copie manualmente.', true);
@@ -755,8 +762,8 @@ function openUserForm(user) {
     body: `
       <label class="field"><span>Nome completo</span><input name="name" maxlength="120" required value="${escapeHtml(user?.name || '')}"></label>
       <div class="grid-2">
-        <label class="field"><span>Usuário (login)</span>
-          <input name="username" maxlength="60" required ${editing ? 'disabled' : ''} value="${escapeHtml(user?.username || '')}" placeholder="ex.: joao.silva" autocapitalize="none" spellcheck="false">
+        <label class="field"><span>E-mail (login)</span>
+          <input name="email" type="email" maxlength="200" required ${editing ? 'disabled' : ''} value="${escapeHtml(user?.email || '')}" placeholder="ex.: joao.silva@fbconsult.com.br" autocapitalize="none" spellcheck="false">
         </label>
         <label class="field"><span>Perfil</span>
           <select name="role" ${editing && user.id === state.user.id ? 'disabled' : ''}>
@@ -781,7 +788,7 @@ function openUserForm(user) {
       } else {
         const res = await api('/api/admin/users', {
           method: 'POST',
-          body: { name: fd.get('name'), username: fd.get('username'), role: fd.get('role'), password: fd.get('password') || undefined },
+          body: { name: fd.get('name'), email: fd.get('email'), role: fd.get('role'), password: fd.get('password') || undefined },
         });
         showTempPassword('Usuário criado', res.user, res.temporaryPassword);
       }
@@ -793,7 +800,7 @@ function openUserForm(user) {
 $('#users-table').addEventListener('click', async (ev) => {
   const btn = ev.target.closest('[data-user-action]');
   if (!btn) return;
-  const id = Number(btn.closest('tr').dataset.id);
+  const id = btn.closest('tr').dataset.id; // id do Supabase (uuid)
   const user = adminUsers.find((u) => u.id === id);
   const action = btn.dataset.userAction;
   try {

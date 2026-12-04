@@ -1,13 +1,13 @@
-// FB Consult · Perito Legislação FB — API no Cloudflare Workers (D1 + Workers AI)
+// FB Consult · Perito Legislação FB — API no Cloudflare Workers (Supabase + Workers AI)
 import * as auth from './auth.js';
 import { buildIndex, search } from './knowledge.js';
 import { aiEnabled, generateAnswer, offlineAnswer } from './ai.js';
 import { ErroHttp } from './comum/erros.js';
+import { authApi, rest, lerJwt, ErroSupabase } from './supabase.js';
 
 const COOKIE_NAME = 'fbsid';
 const MAX_BODY = 1_000_000;
-const MAX_ATTEMPTS = 5;
-const LOCK_MINUTES = 15;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
@@ -48,114 +48,112 @@ async function readJson(request) {
 }
 
 const str = (v, max = 10_000) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+const agora = () => new Date().toISOString();
 
-// ---------- Acesso ao banco (D1) ----------
-
-const one = (env, sql, ...args) => env.DB.prepare(sql).bind(...args).first();
-const all = async (env, sql, ...args) => (await env.DB.prepare(sql).bind(...args).all()).results;
-const run = (env, sql, ...args) => env.DB.prepare(sql).bind(...args).run();
-const stmt = (env, sql, ...args) => env.DB.prepare(sql).bind(...args);
-
-async function bumpKnowledgeVersion(env) {
-  await run(env, `UPDATE meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'kb_version'`);
+function idNumerico(valor, mensagem) {
+  const id = Number(valor);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(404, mensagem);
+  return id;
 }
 
-// Índice de busca em memória, refeito quando a versão da base muda
+function idUsuario(valor) {
+  if (!UUID_RE.test(String(valor))) throw new HttpError(404, 'Usuário não encontrado.');
+  return String(valor);
+}
+
+// ---------- Base de conhecimento (índice de busca em memória) ----------
+
+// Refeito quando muda a quantidade de documentos ou a data da última alteração
 let kbCache = { version: null, index: null };
-async function getIndex(env) {
-  const row = await one(env, `SELECT value FROM meta WHERE key = 'kb_version'`);
-  const version = row?.value ?? '0';
+async function getIndex(env, token) {
+  const { dados, total } = await rest(env, 'documents?deleted=is.false&select=updated_at&order=updated_at.desc&limit=1', {
+    token,
+    contar: true,
+  });
+  const version = `${total}|${dados?.[0]?.updated_at || ''}`;
   if (kbCache.version !== version || !kbCache.index) {
-    const docs = await all(
+    const { dados: docs } = await rest(
       env,
-      'SELECT id, title, category, source, url, verified_at, content FROM documents WHERE deleted = 0'
+      'documents?deleted=is.false&select=id,title,category,source,url,verified_at,content',
+      { token }
     );
-    kbCache = { version, index: buildIndex(docs) };
+    kbCache = { version, index: buildIndex(docs || []) };
   }
   return kbCache.index;
 }
 
-// ---------- Sessões ----------
+// ---------- Sessão (tokens do Supabase Auth em cookie HttpOnly) ----------
 
-function readSessionCookie(request) {
+function lerCookieSessao(request) {
   const header = request.headers.get('cookie') || '';
   for (const part of header.split(';')) {
     const [k, ...v] = part.trim().split('=');
-    if (k === COOKIE_NAME) return decodeURIComponent(v.join('='));
+    if (k !== COOKIE_NAME) continue;
+    try {
+      const s = JSON.parse(atob(decodeURIComponent(v.join('='))));
+      return s && typeof s.a === 'string' && typeof s.r === 'string' ? s : null;
+    } catch {
+      return null;
+    }
   }
   return null;
 }
 
-function sessionCookie(token, env, secure) {
+function cookieSessao(sessao, env, secure) {
   const hours = Number(env.SESSION_HOURS || 12);
-  return `${COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${hours * 3600}${secure ? '; Secure' : ''}`;
+  const valor = encodeURIComponent(btoa(JSON.stringify(sessao)));
+  return `${COOKIE_NAME}=${valor}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${hours * 3600}${secure ? '; Secure' : ''}`;
 }
 
-const clearSessionCookie = (secure) =>
+const limparCookieSessao = (secure) =>
   `${COOKIE_NAME}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure ? '; Secure' : ''}`;
 
-async function createSession(env, userId) {
-  const token = auth.randomToken();
-  const hours = Number(env.SESSION_HOURS || 12);
-  await run(
-    env,
-    `INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, datetime('now', ?))`,
-    await auth.sha256Hex(token),
-    userId,
-    `+${hours} hours`
-  );
-  return token;
-}
-
-async function userFromRequest(env, request) {
-  const token = readSessionCookie(request);
-  if (!token) return null;
-  const row = await one(
-    env,
-    `SELECT u.id, u.username, u.name, u.role, u.active, u.must_change_password
-       FROM sessions s JOIN users u ON u.id = s.user_id
-      WHERE s.token_hash = ? AND s.expires_at > datetime('now')`,
-    await auth.sha256Hex(token)
-  );
-  if (!row || !row.active) return null;
+function usuarioDoPerfil(p) {
   return {
-    id: row.id,
-    username: row.username,
-    name: row.name,
-    role: row.role,
-    mustChangePassword: !!row.must_change_password,
+    id: p.id,
+    username: p.email, // as telas mostram o "login"; agora é o e-mail
+    email: p.email,
+    name: p.nome,
+    role: p.papel,
+    mustChangePassword: !!p.deve_trocar_senha,
   };
 }
 
-async function destroyUserSessions(env, userId, exceptToken) {
-  if (exceptToken) {
-    await run(env, 'DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?', userId, await auth.sha256Hex(exceptToken));
-  } else {
-    await run(env, 'DELETE FROM sessions WHERE user_id = ?', userId);
+/**
+ * Lê a sessão do cookie, renova o token quando está para vencer e carrega o perfil.
+ * O perfil é lido com o token do próprio usuário: se o token for inválido, o Supabase recusa.
+ */
+async function sessaoDaRequisicao(env, request) {
+  const s = lerCookieSessao(request);
+  if (!s) return null;
+  const hours = Number(env.SESSION_HOURS || 12);
+  if (s.s && Date.now() - s.s > hours * 3600_000) return null; // tempo máximo de sessão
+
+  let { a: token, r: refresh } = s;
+  let renovada = null;
+  const payload = lerJwt(token);
+  if (!payload?.exp || payload.exp * 1000 < Date.now() + 60_000) {
+    try {
+      const t = await authApi(env, '/token?grant_type=refresh_token', { method: 'POST', body: { refresh_token: refresh } });
+      token = t.access_token;
+      refresh = t.refresh_token;
+      renovada = { a: token, r: refresh, s: s.s || Date.now() };
+    } catch {
+      return null;
+    }
   }
-}
 
-// ---------- Bloqueio por tentativas (guardado no D1) ----------
-
-async function isLocked(env, key) {
-  const row = await one(env, `SELECT 1 AS l FROM login_attempts WHERE key = ? AND locked_until > datetime('now')`, key);
-  return !!row;
-}
-
-async function registerFailure(env, key) {
-  await run(
-    env,
-    `INSERT INTO login_attempts (key, count) VALUES (?, 1)
-     ON CONFLICT(key) DO UPDATE SET count = count + 1`,
-    key
-  );
-  await run(
-    env,
-    `UPDATE login_attempts SET count = 0, locked_until = datetime('now', ?) WHERE key = ? AND count >= ?`,
-    `+${LOCK_MINUTES} minutes`,
-    key,
-    MAX_ATTEMPTS
-  );
+  const sub = lerJwt(token)?.sub;
+  if (!UUID_RE.test(String(sub))) return null;
+  let perfil;
+  try {
+    perfil = (await rest(env, `profiles?id=eq.${sub}&select=*`, { token })).dados?.[0];
+  } catch (err) {
+    if (err instanceof ErroSupabase && (err.status === 401 || err.status === 403)) return null;
+    throw err;
+  }
+  if (!perfil || !perfil.ativo) return null;
+  return { user: usuarioDoPerfil(perfil), token, renovada };
 }
 
 // ---------- Rotas ----------
@@ -167,49 +165,62 @@ const route = (method, pattern, handler, opts = {}) => {
   routes.push({ method, re, keys, handler, auth: opts.auth ?? 'user' });
 };
 
-function publicUser(u) {
+function publicUser(p) {
   return {
-    id: u.id,
-    username: u.username,
-    name: u.name,
-    role: u.role,
-    active: !!u.active,
-    mustChangePassword: !!u.must_change_password,
-    createdAt: u.created_at,
-    lastLoginAt: u.last_login_at,
+    id: p.id,
+    username: p.email,
+    email: p.email,
+    name: p.nome,
+    role: p.papel,
+    active: !!p.ativo,
+    mustChangePassword: !!p.deve_trocar_senha,
+    createdAt: p.criado_em,
+    lastLoginAt: p.ultimo_acesso_em,
   };
+}
+
+async function entrarComSenha(env, email, password) {
+  try {
+    return await authApi(env, '/token?grant_type=password', { method: 'POST', body: { email, password } });
+  } catch (err) {
+    if (!(err instanceof ErroSupabase)) throw err;
+    if (err.status === 429) throw new HttpError(429, 'Muitas tentativas. Aguarde alguns minutos e tente novamente.');
+    if (/banned/i.test(err.message)) throw new HttpError(403, 'Usuário desativado. Fale com o administrador.');
+    if (err.status >= 400 && err.status < 500) return null;
+    throw err;
+  }
 }
 
 // --- Autenticação ---
 
 route('POST', '/api/auth/login', async ({ env, request, secure }) => {
   const body = await readJson(request);
-  const username = str(body.username, 100);
+  const email = str(body.email ?? body.username, 200).toLowerCase();
   const password = typeof body.password === 'string' ? body.password : '';
-  const ip = request.headers.get('CF-Connecting-IP') || 'local';
-  const key = `${ip}|${username.toLowerCase()}`;
-  if (await isLocked(env, key)) throw new HttpError(429, 'Muitas tentativas. Aguarde 15 minutos e tente novamente.');
+  if (!email || !password) throw new HttpError(400, 'Informe o e-mail e a senha.');
 
-  const user = await one(env, 'SELECT * FROM users WHERE username = ?', username);
-  if (!user || !(await auth.verifyPassword(password, user.password_hash))) {
-    await registerFailure(env, key);
-    throw new HttpError(401, 'Usuário ou senha incorretos.');
+  const t = await entrarComSenha(env, email, password);
+  if (!t) throw new HttpError(401, 'E-mail ou senha incorretos.');
+
+  const perfil = (await rest(env, `profiles?id=eq.${t.user.id}&select=*`, { token: t.access_token })).dados?.[0];
+  if (!perfil || !perfil.ativo) {
+    await authApi(env, '/logout', { method: 'POST', token: t.access_token }).catch(() => {});
+    throw new HttpError(403, 'Usuário desativado. Fale com o administrador.');
   }
-  if (!user.active) throw new HttpError(403, 'Usuário desativado. Fale com o administrador.');
-
-  await env.DB.batch([
-    stmt(env, 'DELETE FROM login_attempts WHERE key = ?', key),
-    stmt(env, `UPDATE users SET last_login_at = datetime('now') WHERE id = ?`, user.id),
-    stmt(env, `DELETE FROM sessions WHERE expires_at < datetime('now')`),
-  ]);
-  const token = await createSession(env, user.id);
-  return json(200, { user: publicUser(user) }, { 'Set-Cookie': sessionCookie(token, env, secure) });
+  const { dados } = await rest(env, `profiles?id=eq.${perfil.id}`, {
+    method: 'PATCH',
+    admin: true,
+    body: { ultimo_acesso_em: agora() },
+    retornar: true,
+  });
+  const sessao = { a: t.access_token, r: t.refresh_token, s: Date.now() };
+  return json(200, { user: publicUser(dados?.[0] || perfil) }, { 'Set-Cookie': cookieSessao(sessao, env, secure) });
 }, { auth: 'none' });
 
 route('POST', '/api/auth/logout', async ({ env, request, secure }) => {
-  const token = readSessionCookie(request);
-  if (token) await run(env, 'DELETE FROM sessions WHERE token_hash = ?', await auth.sha256Hex(token));
-  return json(200, { ok: true }, { 'Set-Cookie': clearSessionCookie(secure) });
+  const s = lerCookieSessao(request);
+  if (s) await authApi(env, '/logout', { method: 'POST', token: s.a }).catch(() => {});
+  return json(200, { ok: true }, { 'Set-Cookie': limparCookieSessao(secure) });
 }, { auth: 'none' });
 
 route('GET', '/api/auth/me', async ({ env, user }) => {
@@ -217,89 +228,91 @@ route('GET', '/api/auth/me', async ({ env, user }) => {
   return json(200, { user, ai: { enabled, model: enabled ? env.AI_MODEL : null } });
 }, { auth: 'any' });
 
-route('POST', '/api/auth/change-password', async ({ env, request, user }) => {
+route('POST', '/api/auth/change-password', async ({ env, request, user, secure }) => {
   const body = await readJson(request);
-  const row = await one(env, 'SELECT password_hash FROM users WHERE id = ?', user.id);
-  if (!(await auth.verifyPassword(String(body.currentPassword || ''), row.password_hash))) {
-    throw new HttpError(400, 'A senha atual está incorreta.');
-  }
+  const atual = String(body.currentPassword || '');
+  const t = await entrarComSenha(env, user.email, atual);
+  if (!t) throw new HttpError(400, 'A senha atual está incorreta.');
   const newPassword = String(body.newPassword || '');
   const problem = auth.validatePassword(newPassword);
   if (problem) throw new HttpError(400, problem);
-  if (newPassword === body.currentPassword) throw new HttpError(400, 'A nova senha deve ser diferente da atual.');
-  await run(env, 'UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?', await auth.hashPassword(newPassword), user.id);
-  await destroyUserSessions(env, user.id, readSessionCookie(request));
-  return json(200, { ok: true });
+  if (newPassword === atual) throw new HttpError(400, 'A nova senha deve ser diferente da atual.');
+
+  await authApi(env, `/admin/users/${user.id}`, { method: 'PUT', admin: true, body: { password: newPassword } });
+  await rest(env, `profiles?id=eq.${user.id}`, { method: 'PATCH', admin: true, body: { deve_trocar_senha: false } });
+  // Encerra as outras sessões e mantém esta, com o token novo
+  await authApi(env, '/logout?scope=others', { method: 'POST', token: t.access_token }).catch(() => {});
+  const sessao = { a: t.access_token, r: t.refresh_token, s: Date.now() };
+  return json(200, { ok: true }, { 'Set-Cookie': cookieSessao(sessao, env, secure) });
 }, { auth: 'any' });
 
-// --- Conversas ---
+// --- Conversas (sempre com o token do usuário: o RLS garante que são dele) ---
 
-async function ownConversation(env, id, userId) {
-  const conv = await one(env, 'SELECT * FROM conversations WHERE id = ? AND user_id = ?', Number(id), userId);
+async function ownConversation(env, token, id) {
+  const convId = idNumerico(id, 'Conversa não encontrada.');
+  const conv = (await rest(env, `conversations?id=eq.${convId}&select=*`, { token })).dados?.[0];
   if (!conv) throw new HttpError(404, 'Conversa não encontrada.');
   return conv;
 }
 
-route('GET', '/api/conversations', async ({ env, user }) => {
-  const rows = await all(
+route('GET', '/api/conversations', async ({ env, token }) => {
+  const { dados } = await rest(
     env,
-    `SELECT id, title, created_at, updated_at FROM conversations
-      WHERE user_id = ? ORDER BY updated_at DESC, id DESC LIMIT 500`,
-    user.id
+    'conversations?select=id,title,created_at,updated_at&order=updated_at.desc,id.desc&limit=500',
+    { token }
   );
-  return json(200, { conversations: rows });
+  return json(200, { conversations: dados || [] });
 });
 
-route('POST', '/api/conversations', async ({ env, request, user }) => {
+route('POST', '/api/conversations', async ({ env, request, token }) => {
   const body = await readJson(request);
   const title = str(body.title, 120) || 'Nova conversa';
-  const res = await run(env, 'INSERT INTO conversations (user_id, title) VALUES (?, ?)', user.id, title);
-  const conversation = await one(env, 'SELECT * FROM conversations WHERE id = ?', res.meta.last_row_id);
-  return json(201, { conversation });
+  const { dados } = await rest(env, 'conversations', { method: 'POST', token, body: { title }, retornar: true });
+  return json(201, { conversation: dados[0] });
 });
 
-route('GET', '/api/conversations/:id', async ({ env, user, params }) => {
-  const conv = await ownConversation(env, params.id, user.id);
-  const messages = (
-    await all(env, 'SELECT id, role, content, sources, created_at FROM messages WHERE conversation_id = ? ORDER BY id', conv.id)
-  ).map((m) => ({ ...m, sources: m.sources ? JSON.parse(m.sources) : [] }));
+route('GET', '/api/conversations/:id', async ({ env, token, params }) => {
+  const conv = await ownConversation(env, token, params.id);
+  const { dados } = await rest(
+    env,
+    `messages?conversation_id=eq.${conv.id}&select=id,role,content,sources,created_at&order=id.asc`,
+    { token }
+  );
+  const messages = (dados || []).map((m) => ({ ...m, sources: m.sources || [] }));
   return json(200, { conversation: conv, messages });
 });
 
-route('PATCH', '/api/conversations/:id', async ({ env, request, user, params }) => {
-  const conv = await ownConversation(env, params.id, user.id);
+route('PATCH', '/api/conversations/:id', async ({ env, request, token, params }) => {
+  const conv = await ownConversation(env, token, params.id);
   const title = str((await readJson(request)).title, 120);
   if (!title) throw new HttpError(400, 'Informe um título.');
-  await run(env, 'UPDATE conversations SET title = ? WHERE id = ?', title, conv.id);
+  await rest(env, `conversations?id=eq.${conv.id}`, { method: 'PATCH', token, body: { title } });
   return json(200, { ok: true });
 });
 
-route('DELETE', '/api/conversations/:id', async ({ env, user, params }) => {
-  const conv = await ownConversation(env, params.id, user.id);
-  await env.DB.batch([
-    stmt(env, 'DELETE FROM messages WHERE conversation_id = ?', conv.id),
-    stmt(env, 'DELETE FROM conversations WHERE id = ?', conv.id),
-  ]);
+route('DELETE', '/api/conversations/:id', async ({ env, token, params }) => {
+  const conv = await ownConversation(env, token, params.id);
+  await rest(env, `conversations?id=eq.${conv.id}`, { method: 'DELETE', token }); // mensagens saem em cascata
   return json(200, { ok: true });
 });
 
 // Envia uma pergunta e devolve a resposta em streaming (Server-Sent Events)
-route('POST', '/api/conversations/:id/messages', async ({ env, ctx, request, user, params }) => {
-  const conv = await ownConversation(env, params.id, user.id);
+route('POST', '/api/conversations/:id/messages', async ({ env, ctx, request, token, params }) => {
+  const conv = await ownConversation(env, token, params.id);
   const content = str((await readJson(request)).content, 8000);
   if (!content) throw new HttpError(400, 'Escreva uma pergunta.');
 
-  const previous = await all(env, 'SELECT role, content FROM messages WHERE conversation_id = ? ORDER BY id', conv.id);
+  const previous =
+    (await rest(env, `messages?conversation_id=eq.${conv.id}&select=role,content&order=id.asc`, { token })).dados || [];
 
-  const writes = [stmt(env, 'INSERT INTO messages (conversation_id, role, content) VALUES (?, ?, ?)', conv.id, 'user', content)];
+  await rest(env, 'messages', { method: 'POST', token, body: { conversation_id: conv.id, role: 'user', content } });
   if (!previous.length && conv.title === 'Nova conversa') {
     const title = content.length > 60 ? content.slice(0, 57).trimEnd() + '…' : content;
-    writes.push(stmt(env, 'UPDATE conversations SET title = ? WHERE id = ?', title, conv.id));
+    await rest(env, `conversations?id=eq.${conv.id}`, { method: 'PATCH', token, body: { title } });
   }
-  await env.DB.batch(writes);
 
   // Busca pela pergunta atual; se vier pouco, soma a pergunta anterior (perguntas de continuação)
-  const index = await getIndex(env);
+  const index = await getIndex(env, token);
   const lastUserQuestion = [...previous].reverse().find((m) => m.role === 'user')?.content || '';
   let chunks = search(index, content, 6);
   if (chunks.length < 3 && lastUserQuestion) chunks = search(index, `${content} ${lastUserQuestion}`, 6);
@@ -346,17 +359,19 @@ route('POST', '/api/conversations/:id/messages', async ({ env, ctx, request, use
         await send('delta', { text: answer });
       }
 
-      const res = await run(
-        env,
-        'INSERT INTO messages (conversation_id, role, content, sources) VALUES (?, ?, ?, ?)',
-        conv.id,
-        'assistant',
-        answer,
-        JSON.stringify(sources)
-      );
-      await run(env, `UPDATE conversations SET updated_at = datetime('now') WHERE id = ?`, conv.id);
-      const updated = await one(env, 'SELECT id, title, updated_at FROM conversations WHERE id = ?', conv.id);
-      await send('done', { messageId: res.meta.last_row_id, conversation: updated });
+      const { dados: salva } = await rest(env, 'messages', {
+        method: 'POST',
+        token,
+        body: { conversation_id: conv.id, role: 'assistant', content: answer, sources },
+        retornar: true,
+      });
+      const { dados: atualizada } = await rest(env, `conversations?id=eq.${conv.id}&select=id,title,updated_at`, {
+        method: 'PATCH',
+        token,
+        body: { updated_at: agora() },
+        retornar: true,
+      });
+      await send('done', { messageId: salva?.[0]?.id, conversation: atualizada?.[0] });
     } catch (err) {
       console.error('[chat] erro:', err?.message || err);
       await send('error', { message: 'Não foi possível gerar a resposta agora. Tente novamente em instantes.' }).catch(() => {});
@@ -377,121 +392,142 @@ route('POST', '/api/conversations/:id/messages', async ({ env, ctx, request, use
 
 // --- Fontes (base de conhecimento) ---
 
-route('GET', '/api/documents', async ({ env }) => {
-  const documents = await all(
+route('GET', '/api/documents', async ({ env, token }) => {
+  const { dados } = await rest(
     env,
-    `SELECT id, slug, title, category, source, url, verified_at, origin, updated_at
-       FROM documents WHERE deleted = 0 ORDER BY category, title`
+    'documents?deleted=is.false&select=id,slug,title,category,source,url,verified_at,origin,updated_at&order=category.asc,title.asc',
+    { token }
   );
-  return json(200, { documents });
+  return json(200, { documents: dados || [] });
 });
 
-route('GET', '/api/documents/:id', async ({ env, params }) => {
-  const document = await one(env, 'SELECT * FROM documents WHERE id = ? AND deleted = 0', Number(params.id));
+route('GET', '/api/documents/:id', async ({ env, token, params }) => {
+  const id = idNumerico(params.id, 'Documento não encontrado.');
+  const document = (await rest(env, `documents?id=eq.${id}&deleted=is.false&select=*`, { token })).dados?.[0];
   if (!document) throw new HttpError(404, 'Documento não encontrado.');
   return json(200, { document });
 });
 
-// --- Administração: usuários ---
+// --- Administração: usuários (Supabase Auth com a chave secreta, só no Worker) ---
+
+async function perfil(env, id) {
+  return (await rest(env, `profiles?id=eq.${id}&select=*`, { admin: true })).dados?.[0] || null;
+}
 
 async function activeAdminsExcept(env, id) {
-  const r = await one(env, `SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND active = 1 AND id <> ?`, id);
-  return r.n;
+  const { total } = await rest(env, `profiles?papel=eq.admin&ativo=is.true&id=neq.${id}&select=id`, {
+    admin: true,
+    contar: true,
+  });
+  return total ?? 0;
 }
 
 route('GET', '/api/admin/users', async ({ env }) => {
-  const users = (await all(env, 'SELECT * FROM users ORDER BY name COLLATE NOCASE')).map(publicUser);
-  return json(200, { users });
+  const { dados } = await rest(env, 'profiles?select=*&order=nome.asc', { admin: true });
+  return json(200, { users: (dados || []).map(publicUser) });
 }, { auth: 'admin' });
 
 route('POST', '/api/admin/users', async ({ env, request }) => {
   const body = await readJson(request);
-  const username = str(body.username, 60).toLowerCase();
+  const email = str(body.email ?? body.username, 200).toLowerCase();
   const name = str(body.name, 120);
   const role = body.role === 'admin' ? 'admin' : 'consultor';
-  if (!/^[a-z0-9._-]{3,60}$/.test(username)) {
-    throw new HttpError(400, 'Usuário deve ter de 3 a 60 caracteres: letras, números, ponto, hífen ou sublinhado.');
-  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Informe um e-mail válido.');
   if (!name) throw new HttpError(400, 'Informe o nome.');
   const password = body.password ? String(body.password) : auth.generateTempPassword();
   const problem = auth.validatePassword(password);
   if (problem) throw new HttpError(400, problem);
-  if (await one(env, 'SELECT 1 AS x FROM users WHERE username = ?', username)) {
-    throw new HttpError(409, 'Já existe um usuário com esse login.');
+
+  let criado;
+  try {
+    criado = await authApi(env, '/admin/users', {
+      method: 'POST',
+      admin: true,
+      body: {
+        email,
+        password,
+        email_confirm: true,
+        user_metadata: { nome: name },
+        app_metadata: { criado_pelo_admin: true },
+      },
+    });
+  } catch (err) {
+    if (err instanceof ErroSupabase && (err.status === 422 || /already/i.test(err.message))) {
+      throw new HttpError(409, 'Já existe um usuário com esse e-mail.');
+    }
+    throw err;
   }
-  const res = await run(
-    env,
-    `INSERT INTO users (username, name, password_hash, role, must_change_password) VALUES (?, ?, ?, ?, 1)`,
-    username,
-    name,
-    await auth.hashPassword(password),
-    role
-  );
-  const user = await one(env, 'SELECT * FROM users WHERE id = ?', res.meta.last_row_id);
+  const id = criado.id || criado.user?.id;
+  const campos = { nome: name, ativo: true, deve_trocar_senha: true, ...(role === 'admin' ? { papel: 'admin' } : {}) };
+  const { dados } = await rest(env, `profiles?id=eq.${id}`, { method: 'PATCH', admin: true, body: campos, retornar: true });
   // A senha provisória volta uma única vez, para o administrador repassar ao consultor
-  return json(201, { user: publicUser(user), temporaryPassword: password });
+  return json(201, { user: publicUser(dados[0]), temporaryPassword: password });
 }, { auth: 'admin' });
 
 route('PATCH', '/api/admin/users/:id', async ({ env, request, user: me, params }) => {
-  const id = Number(params.id);
-  const target = await one(env, 'SELECT * FROM users WHERE id = ?', id);
+  const id = idUsuario(params.id);
+  const target = await perfil(env, id);
   if (!target) throw new HttpError(404, 'Usuário não encontrado.');
   const body = await readJson(request);
-  const writes = [];
+  const campos = {};
   const result = {};
 
   if (body.name !== undefined) {
     const name = str(body.name, 120);
     if (!name) throw new HttpError(400, 'Informe o nome.');
-    writes.push(stmt(env, 'UPDATE users SET name = ? WHERE id = ?', name, id));
+    campos.nome = name;
   }
+  let banir = null;
   if (body.role !== undefined || body.active !== undefined) {
-    const role = body.role === undefined ? target.role : body.role === 'admin' ? 'admin' : 'consultor';
-    const active = body.active === undefined ? !!target.active : !!body.active;
+    const role = body.role === undefined ? target.papel : body.role === 'admin' ? 'admin' : 'consultor';
+    const active = body.active === undefined ? !!target.ativo : !!body.active;
     if (id === me.id && (role !== 'admin' || !active)) {
       throw new HttpError(400, 'Você não pode remover o seu próprio acesso de administrador.');
     }
-    if (target.role === 'admin' && (role !== 'admin' || !active) && (await activeAdminsExcept(env, id)) === 0) {
+    if (target.papel === 'admin' && target.ativo && (role !== 'admin' || !active) && (await activeAdminsExcept(env, id)) === 0) {
       throw new HttpError(400, 'É preciso manter pelo menos um administrador ativo.');
     }
-    writes.push(stmt(env, 'UPDATE users SET role = ?, active = ? WHERE id = ?', role, active ? 1 : 0, id));
-    if (!active) writes.push(stmt(env, 'DELETE FROM sessions WHERE user_id = ?', id));
+    campos.papel = role;
+    campos.ativo = active;
+    if (active !== !!target.ativo) banir = !active;
   }
+  let novaSenha = null;
   if (body.resetPassword) {
-    const password = body.password ? String(body.password) : auth.generateTempPassword();
-    const problem = auth.validatePassword(password);
+    novaSenha = body.password ? String(body.password) : auth.generateTempPassword();
+    const problem = auth.validatePassword(novaSenha);
     if (problem) throw new HttpError(400, problem);
-    writes.push(
-      stmt(env, 'UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?', await auth.hashPassword(password), id),
-      stmt(env, 'DELETE FROM sessions WHERE user_id = ?', id)
-    );
-    result.temporaryPassword = password;
+    campos.deve_trocar_senha = true;
+    result.temporaryPassword = novaSenha;
   }
-  if (writes.length) await env.DB.batch(writes); // tudo ou nada
 
-  const updated = await one(env, 'SELECT * FROM users WHERE id = ?', id);
-  return json(200, { user: publicUser(updated), ...result });
+  // Desativar bloqueia o login no Supabase (ban); o perfil inativo já corta o acesso na hora
+  const mudancasAuth = {};
+  if (banir !== null) mudancasAuth.ban_duration = banir ? '876000h' : 'none';
+  if (novaSenha) mudancasAuth.password = novaSenha;
+  if (Object.keys(mudancasAuth).length) {
+    await authApi(env, `/admin/users/${id}`, { method: 'PUT', admin: true, body: mudancasAuth });
+  }
+  let atualizado = target;
+  if (Object.keys(campos).length) {
+    atualizado = (await rest(env, `profiles?id=eq.${id}`, { method: 'PATCH', admin: true, body: campos, retornar: true })).dados[0];
+  }
+  return json(200, { user: publicUser(atualizado), ...result });
 }, { auth: 'admin' });
 
 route('DELETE', '/api/admin/users/:id', async ({ env, user: me, params }) => {
-  const id = Number(params.id);
+  const id = idUsuario(params.id);
   if (id === me.id) throw new HttpError(400, 'Você não pode excluir o seu próprio usuário.');
-  const target = await one(env, 'SELECT * FROM users WHERE id = ?', id);
+  const target = await perfil(env, id);
   if (!target) throw new HttpError(404, 'Usuário não encontrado.');
-  if (target.role === 'admin' && (await activeAdminsExcept(env, id)) === 0) {
+  if (target.papel === 'admin' && target.ativo && (await activeAdminsExcept(env, id)) === 0) {
     throw new HttpError(400, 'É preciso manter pelo menos um administrador ativo.');
   }
-  await env.DB.batch([
-    stmt(env, 'DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE user_id = ?)', id),
-    stmt(env, 'DELETE FROM conversations WHERE user_id = ?', id),
-    stmt(env, 'DELETE FROM sessions WHERE user_id = ?', id),
-    stmt(env, 'UPDATE documents SET updated_by = NULL WHERE updated_by = ?', id),
-    stmt(env, 'DELETE FROM users WHERE id = ?', id),
-  ]);
+  // Perfil, conversas e mensagens saem em cascata; documentos ficam sem "updated_by"
+  await authApi(env, `/admin/users/${id}`, { method: 'DELETE', admin: true });
   return json(200, { ok: true });
 }, { auth: 'admin' });
 
-// --- Administração: documentos ---
+// --- Administração: documentos (token do admin; o RLS confere o papel) ---
 
 function readDocumentBody(body) {
   const title = str(body.title, 200);
@@ -508,68 +544,52 @@ function readDocumentBody(body) {
     category: str(body.category, 80) || 'Geral',
     source: str(body.source, 500) || null,
     url: url || null,
-    verifiedAt: verifiedAt || null,
+    verified_at: verifiedAt || null,
   };
 }
 
-route('POST', '/api/admin/documents', async ({ env, request, user }) => {
+route('POST', '/api/admin/documents', async ({ env, request, user, token }) => {
   const d = readDocumentBody(await readJson(request));
   const slug = `admin/${Date.now()}-${d.title.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').slice(0, 60)}`;
-  const res = await run(
-    env,
-    `INSERT INTO documents (slug, title, category, source, url, verified_at, content, origin, updated_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'admin', ?)`,
-    slug, d.title, d.category, d.source, d.url, d.verifiedAt, d.content, user.id
-  );
-  await bumpKnowledgeVersion(env);
-  return json(201, { document: await one(env, 'SELECT * FROM documents WHERE id = ?', res.meta.last_row_id) });
+  const { dados } = await rest(env, 'documents', {
+    method: 'POST',
+    token,
+    body: { ...d, slug, origin: 'admin', updated_by: user.id },
+    retornar: true,
+  });
+  return json(201, { document: dados[0] });
 }, { auth: 'admin' });
 
-route('PUT', '/api/admin/documents/:id', async ({ env, request, user, params }) => {
-  const id = Number(params.id);
-  if (!(await one(env, 'SELECT 1 AS x FROM documents WHERE id = ? AND deleted = 0', id))) {
-    throw new HttpError(404, 'Documento não encontrado.');
-  }
+route('PUT', '/api/admin/documents/:id', async ({ env, request, user, token, params }) => {
+  const id = idNumerico(params.id, 'Documento não encontrado.');
   const d = readDocumentBody(await readJson(request));
   // Ao editar pelo painel, o documento passa a ser "admin" e não é sobrescrito por reimportações
-  await run(
-    env,
-    `UPDATE documents SET title = ?, category = ?, source = ?, url = ?, verified_at = ?, content = ?,
-            origin = 'admin', updated_at = datetime('now'), updated_by = ? WHERE id = ?`,
-    d.title, d.category, d.source, d.url, d.verifiedAt, d.content, user.id, id
-  );
-  await bumpKnowledgeVersion(env);
-  return json(200, { document: await one(env, 'SELECT * FROM documents WHERE id = ?', id) });
+  const { dados } = await rest(env, `documents?id=eq.${id}&deleted=is.false`, {
+    method: 'PATCH',
+    token,
+    body: { ...d, origin: 'admin', updated_at: agora(), updated_by: user.id },
+    retornar: true,
+  });
+  if (!dados?.length) throw new HttpError(404, 'Documento não encontrado.');
+  return json(200, { document: dados[0] });
 }, { auth: 'admin' });
 
-route('DELETE', '/api/admin/documents/:id', async ({ env, params }) => {
+route('DELETE', '/api/admin/documents/:id', async ({ env, token, params }) => {
   // Exclusão lógica: some da base, mas o registro fica para não ser reimportado do arquivo
-  const res = await run(
-    env,
-    `UPDATE documents SET deleted = 1, updated_at = datetime('now') WHERE id = ? AND deleted = 0`,
-    Number(params.id)
-  );
-  if (!res.meta.changes) throw new HttpError(404, 'Documento não encontrado.');
-  await bumpKnowledgeVersion(env);
+  const id = idNumerico(params.id, 'Documento não encontrado.');
+  const { dados } = await rest(env, `documents?id=eq.${id}&deleted=is.false&select=id`, {
+    method: 'PATCH',
+    token,
+    body: { deleted: true, updated_at: agora() },
+    retornar: true,
+  });
+  if (!dados?.length) throw new HttpError(404, 'Documento não encontrado.');
   return json(200, { ok: true });
 }, { auth: 'admin' });
 
-route('GET', '/api/admin/stats', async ({ env }) => {
-  const [users, conversations, questions, last30, documents] = await env.DB.batch([
-    stmt(env, 'SELECT COUNT(*) AS n FROM users WHERE active = 1'),
-    stmt(env, 'SELECT COUNT(*) AS n FROM conversations'),
-    stmt(env, `SELECT COUNT(*) AS n FROM messages WHERE role = 'user'`),
-    stmt(env, `SELECT COUNT(*) AS n FROM messages WHERE role = 'user' AND created_at >= datetime('now', '-30 days')`),
-    stmt(env, 'SELECT COUNT(*) AS n FROM documents WHERE deleted = 0'),
-  ]);
-  const n = (r) => r.results[0].n;
-  return json(200, {
-    users: n(users),
-    conversations: n(conversations),
-    questions: n(questions),
-    questionsLast30: n(last30),
-    documents: n(documents),
-  });
+route('GET', '/api/admin/stats', async ({ env, token }) => {
+  const { dados } = await rest(env, 'rpc/estatisticas', { method: 'POST', token, body: {} });
+  return json(200, dados);
 }, { auth: 'admin' });
 
 // ---------- Entrada do Worker ----------
@@ -577,6 +597,7 @@ route('GET', '/api/admin/stats', async ({ env }) => {
 async function handleApi(request, env, ctx) {
   const url = new URL(request.url);
   const secure = url.protocol === 'https:';
+  let renovada = null;
   try {
     const match = routes
       .map((r) => ({ r, m: r.method === request.method && url.pathname.match(r.re) }))
@@ -586,19 +607,28 @@ async function handleApi(request, env, ctx) {
     const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
 
     let user = null;
+    let token = null;
     if (r.auth !== 'none') {
-      user = await userFromRequest(env, request);
-      if (!user) throw new HttpError(401, 'Sessão expirada. Entre novamente.');
+      const sessao = await sessaoDaRequisicao(env, request);
+      if (!sessao) {
+        return json(401, { error: 'Sessão expirada. Entre novamente.' }, { 'Set-Cookie': limparCookieSessao(secure) });
+      }
+      ({ user, token, renovada } = sessao);
       // Quem está com senha provisória só pode trocar a senha
       if (r.auth !== 'any' && user.mustChangePassword) throw new HttpError(403, 'Troque a sua senha provisória para continuar.');
       if (r.auth === 'admin' && user.role !== 'admin') throw new HttpError(403, 'Acesso restrito ao administrador.');
     }
-    return await r.handler({ env, ctx, request, user, params, secure });
+    const res = await r.handler({ env, ctx, request, user, token, params, secure });
+    // Token renovado nesta requisição: grava o cookie novo (se a rota não gravou outro)
+    if (renovada && !res.headers.has('Set-Cookie')) res.headers.append('Set-Cookie', cookieSessao(renovada, env, secure));
+    return res;
   } catch (err) {
     // HttpError (código atual) e ErroHttp (módulos novos, docs/contratos.md) são falhas esperadas
     const esperado = err instanceof HttpError || err instanceof ErroHttp;
-    if (!esperado) console.error(err);
-    return json(esperado ? err.status : 500, { error: esperado ? err.message : 'Erro interno do servidor.' });
+    if (!esperado) console.error(err instanceof ErroSupabase ? `[supabase ${err.status}] ${err.message}` : err);
+    const res = json(esperado ? err.status : 500, { error: esperado ? err.message : 'Erro interno do servidor.' });
+    if (renovada) res.headers.append('Set-Cookie', cookieSessao(renovada, env, secure));
+    return res;
   }
 }
 

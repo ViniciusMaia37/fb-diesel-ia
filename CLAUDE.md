@@ -14,7 +14,7 @@ Chatbot com IA (**Perito Legislação FB**, antes "Assistente Diesel") para os c
 **Conteúdo jurídico:** todo documento novo em `knowledge/` traz `fonte`, `url` oficial e `verificado_em`. O que não foi confirmado em fonte primária fica marcado com "*Atenção: confirmar…*".
 
 - **Hospedagem:** Cloudflare Workers (plano gratuito). As telas ficam em `public/` (HTML/CSS/JS puros) e a API em `src/worker.js`.
-- **Banco e login:** Supabase (Postgres com RLS + Supabase Auth). A migração do D1 para o Supabase está em andamento. Veja `docs/PLANEJAMENTO.md`.
+- **Banco e login:** Supabase (Postgres com RLS + Supabase Auth). O Worker usa o token do usuário nas consultas (RLS) e a chave secreta só na administração de usuários. Veja `docs/PLANEJAMENTO.md`.
 - **IA:** Workers AI (cota diária gratuita). Sem cota, o chat responde com os trechos da base.
 - **Custo zero:** nunca proponha nem ative recursos pagos (Workers Paid, Supabase Pro, add-ons).
 
@@ -51,8 +51,9 @@ Documentos de referência: `docs/PLANEJAMENTO.md` (etapas), `docs/arquitetura.md
 npm ci                           # instalar dependências
 npm test                         # todos os testes (contratos + ponta a ponta local)
 npm run test:unidade             # só testes rápidos, sem servidor
-npm run setup:local              # banco D1 local de teste (até a etapa 5)
-npx wrangler dev --env test      # site local sem IA, em http://localhost:8787
+npm run dev:test                 # site local sem IA, em http://localhost:8787 (Supabase, chave em .dev.vars)
+npm run kb:sync                  # envia knowledge/ para o Supabase
+npm run admin:create -- e-mail "Nome"  # cria ou recupera um administrador
 ```
 
 ### Scripts de instalação (npm 11.20 ou mais novo)

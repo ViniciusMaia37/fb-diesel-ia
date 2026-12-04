@@ -3,7 +3,7 @@
 Chatbot com IA para os consultores da **FB Consult** tirarem dúvidas rápidas sobre a **legislação do transporte rodoviário de cargas** (ANTT, jornada do motorista, trânsito e pesos, seguros, documentos fiscais, produtos perigosos e diesel) e o **Método FB**, sempre com a fonte de cada informação. O projeto começou como "Assistente Diesel"; o repositório mantém o nome técnico `fb-diesel-ia`. Roda como um site, aberto por um link no navegador, hospedado **gratuitamente no Cloudflare**.
 
 - **Login e senha**, com perfis de **administrador** e **consultor**. O administrador cria os usuários e gera senhas provisórias; a troca é obrigatória no primeiro acesso.
-- **Banco de dados** Cloudflare D1 (SQLite): usuários, sessões, histórico de conversas e base de conhecimento.
+- **Banco de dados e login no Supabase** (Postgres com RLS + Supabase Auth, plano gratuito): perfis, histórico de conversas e base de conhecimento. Cada consultor só enxerga as próprias conversas.
 - **Histórico de conversas** como num chatbot tradicional: lista lateral, busca, renomear e excluir.
 - **Fontes**: cada resposta mostra os documentos consultados, com link oficial e data da última verificação.
 - **Painel do administrador**: usuários (criar, editar, desativar, nova senha, excluir) e documentos da base (criar e editar sem mexer em código).
@@ -17,7 +17,7 @@ Tudo roda no **plano gratuito (Free) do Cloudflare**, que não pede cartão de c
 | Serviço | Limite gratuito |
 |---|---|
 | Workers (servidor) | 100 mil acessos por dia |
-| D1 (banco) | 5 GB de armazenamento |
+| Supabase (banco e login) | 500 MB de banco; o projeto pausa após 7 dias sem uso e é reativado no painel |
 | Workers AI (IA) | Cota diária de uso (renova todo dia às 21h de Brasília / 00h UTC) |
 
 Ao atingir um limite no plano gratuito, o serviço para de responder até o dia seguinte. **Não há cobrança.**
@@ -26,38 +26,41 @@ Ao atingir um limite no plano gratuito, o serviço para de responder até o dia 
 
 ## Publicar pela primeira vez
 
-Pré-requisitos: [Node.js](https://nodejs.org) 22.13 ou superior e uma conta gratuita no [Cloudflare](https://dash.cloudflare.com/sign-up).
+Pré-requisitos: [Node.js](https://nodejs.org) 22.13 ou superior, uma conta gratuita no [Cloudflare](https://dash.cloudflare.com/sign-up) e o projeto gratuito no [Supabase](https://supabase.com) (já configurado em `wrangler.jsonc`).
 
 ```bash
 npm install
 
-# 1. Login no Cloudflare (abre o navegador para você autorizar)
+# 1. Tabelas e RLS no Supabase: aplique supabase/migrations/ (painel SQL ou "supabase db push")
+
+# 2. Chave secreta do Supabase (Project Settings -> API Keys -> Secret keys)
+#    copie .dev.vars.example para .dev.vars e preencha SUPABASE_SERVICE_ROLE_KEY
+
+# 3. Login no Cloudflare (abre o navegador para você autorizar)
 npx wrangler login
 
-# 2. Criar o banco de dados
-npx wrangler d1 create fb-diesel-ia
-#    -> copie o "database_id" mostrado e cole no wrangler.jsonc (seção d1_databases)
+# 4. Publicar e enviar a chave secreta ao Worker
+npm run deploy
+npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
 
-# 3. Criar as tabelas, enviar a base de conhecimento e criar o administrador
-npm run db:migrate:remote
-npm run kb:sync:remote
-npm run admin:create:remote      # mostra a senha provisória do "admin" no terminal
-
-# 4. Publicar o site
-npm run deploy                   # mostra o link: https://fb-diesel-ia.<sua-conta>.workers.dev
+# 5. Base de conhecimento e primeiro administrador
+npm run kb:sync
+npm run admin:create -- pessoa@fbconsult.com.br "Nome da Pessoa"   # mostra a senha provisória
 ```
 
-Abra o link, entre com `admin` e a senha provisória e troque a senha. Depois, vá em **Administração → Novo usuário** para cadastrar os consultores.
+Abra o link mostrado pelo deploy (`https://fb-diesel-ia.<sua-conta>.workers.dev`), entre com o e-mail e a senha provisória e troque a senha. Depois, vá em **Administração → Novo usuário** para cadastrar os consultores.
+
+> No Supabase, desligue **Authentication → Sign In / Providers → Allow new users to sign up**. Mesmo ligado, uma conta aberta por fora do site nasce inativa e não entra.
 
 ### Atualizações
 
 - **Código ou telas:** `npm run deploy`
-- **Base de conhecimento (arquivos em `knowledge/`):** `npm run kb:sync:remote -- --force`. Documentos editados pelo painel admin nunca são sobrescritos.
-- **Recuperar o acesso de administrador:** `npm run admin:create:remote -- admin`
+- **Base de conhecimento (arquivos em `knowledge/`):** `npm run kb:sync`. Documentos editados pelo painel admin nunca são sobrescritos.
+- **Recuperar o acesso de administrador:** `npm run admin:create -- pessoa@fbconsult.com.br`
 
 ### Endereço próprio (opcional)
 
-Para usar algo como `diesel.fbconsult.com.br`, o domínio precisa estar no Cloudflare. Depois, no painel: **Workers & Pages → fb-diesel-ia → Settings → Domains & Routes → Add → Custom domain**.
+Para usar algo como `perito.fbconsult.com.br`, o domínio precisa estar no Cloudflare. Depois, no painel: **Workers & Pages → fb-diesel-ia → Settings → Domains & Routes → Add → Custom domain**.
 
 ## Base de conhecimento
 
@@ -80,7 +83,7 @@ Texto…
   - **Transporte:** RNTRC e Lei 11.442/2007; CIOT (regras de 2026); piso mínimo de frete; vale-pedágio obrigatório; DC-e; jornada do motorista (Lei 13.103 após a ADI 5322); pesos, dimensões, balança e tacógrafo; seguros obrigatórios, CT-e/MDF-e e produtos perigosos. CIOT, piso, vale-pedágio e DC-e foram conferidos nos textos oficiais (resoluções, portarias, leis e ajustes SINIEF).
   - **Diesel:** ICMS monofásico, PIS/COFINS, Reforma Tributária, biodiesel, especificação ANP, tanque interno, tanque suplementar, ARLA/PROCONVE, preços ANP, premiação de motoristas.
   - **Referência:** fontes oficiais.
-- `knowledge/interno/`: **Método FB** e **casos de clientes** (por exemplo, a mentoria de CIOT do cliente EVO). Fica **fora do Git** por padrão (ver `.gitignore`), mas é enviado ao banco pelo `kb:sync`.
+- `knowledge/interno/`: **Método FB** e **casos de clientes**. Fica **fora do Git** por padrão (ver `.gitignore`), mas é enviado ao banco pelo `kb:sync`.
 
 > Valores como ICMS ad rem, PIS/COFINS, percentual de biodiesel e piso mínimo de frete mudam com frequência. Revise a base periodicamente e atualize `verificado_em`.
 
@@ -95,33 +98,34 @@ O modelo é definido em `AI_MODEL` no `wrangler.jsonc` (padrão: Llama 3.3 70B).
 ## Desenvolvimento local
 
 ```bash
-npm run setup:local                 # tabelas + base + admin no banco local
-npx wrangler dev --env test         # site em http://localhost:8787, sem IA, sem login no Cloudflare
-npm test                            # testes automatizados
+npm run dev:test        # site em http://localhost:8787, sem IA, ligado ao Supabase (chave em .dev.vars)
+npm test                # testes rápidos + ponta a ponta (este só roda com a chave em .dev.vars)
 ```
 
-`npx wrangler dev` (sem `--env test`) usa a IA real e exige o login no Cloudflare.
+`npx wrangler dev` (sem `--env test`) usa a IA real e exige o login no Cloudflare. O teste de ponta a ponta cria usuários e um documento de teste no Supabase e apaga tudo no final.
 
 ## Segurança
 
-- Senhas com hash **PBKDF2-SHA256** e salt aleatório. Senhas provisórias aparecem uma única vez.
-- Sessão em cookie `HttpOnly` + `Secure` + `SameSite=Strict`. Bloqueio de 15 minutos após 5 tentativas erradas.
-- Cada consultor só vê as próprias conversas. Desativar um usuário encerra as sessões dele na hora.
+- Senhas no **Supabase Auth**. Senhas provisórias aparecem uma única vez; a troca é obrigatória no primeiro acesso.
+- Sessão em cookie `HttpOnly` + `Secure` + `SameSite=Strict`, com renovação automática do token e limite de 12 horas.
+- **RLS em todas as tabelas:** o Worker consulta o banco com o token do próprio usuário. A chave secreta só existe no Worker (secret do Cloudflare) e em `.dev.vars`, nunca no navegador nem no Git.
+- Desativar um usuário corta o acesso na hora e bloqueia o login no Supabase.
 - HTTPS automático pelo Cloudflare e cabeçalhos de segurança (CSP, HSTS, X-Frame-Options) em `public/_headers`.
 
-**Backup:** `npx wrangler d1 export fb-diesel-ia --remote --output backup.sql`. O D1 também guarda 30 dias de histórico (Time Travel).
+**Backup:** o plano gratuito do Supabase não tem backup automático acessível; exporte pelo painel (Database → Backups) ou com `pg_dump`.
 
 ## Estrutura
 
 ```
 src/worker.js          API (rotas) no Cloudflare Workers
-src/auth.js            senhas e tokens (Web Crypto)
+src/supabase.js        cliente do Supabase (Auth + REST)
+src/auth.js            validação e geração de senhas provisórias
 src/knowledge.js       leitura do Markdown e busca BM25
 src/ai.js              Workers AI (streaming e citações)
 public/                telas (HTML, CSS, JS) e cabeçalhos de segurança
-migrations/            tabelas do banco D1
+supabase/migrations/   tabelas e RLS do Supabase
 knowledge/             base de conhecimento em Markdown
-scripts/               sincronizar a base e criar administrador
+scripts/               sincronizar a base e criar administrador (usam .dev.vars)
 wrangler.jsonc         configuração do Cloudflare
 test/                  testes automatizados
 ```

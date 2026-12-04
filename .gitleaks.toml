@@ -1,11 +1,13 @@
 # Configuração do gitleaks (verificador de segredos do CI).
-# Usa as regras padrão e libera só as senhas FICTÍCIAS dos testes automatizados.
+# Usa as regras padrão e libera só as senhas FICTÍCIAS dos testes automatizados
+# e a chave PUBLICÁVEL do Supabase (pública por definição; quem protege os dados é o RLS).
 # Nunca coloque um segredo real em test/: esta exceção vale apenas para os valores abaixo.
+# A chave secreta (sb_secret_...) continua bloqueada.
 
 [extend]
 useDefault = true
 
 [allowlist]
-description = "Senhas fictícias usadas nos testes automatizados"
+description = "Senhas fictícias dos testes e chave publicável do Supabase"
 # Só os valores exatos abaixo são liberados; qualquer outro segredo, inclusive em test/, é bloqueado.
-regexes =['''Provisoria123''', '''NovaSenha2026''', '''Consultor2026''', '''errada123''', '''Segredo2026''', '''TesteLocal2026''']
+regexes =['''Provisoria123''', '''NovaSenha2026''', '''Consultor2026''', '''errada123''', '''Segredo2026''', '''TesteLocal2026''', '''sb_publishable_87ZwxHJyJKmGMZVhUJfZAg_AfTdifXe''']

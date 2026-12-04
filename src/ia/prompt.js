@@ -35,7 +35,7 @@ export const INSTRUCOES_SEM_WEB = `
 - Use SOMENTE as informações dos trechos. Se eles não responderem à pergunta, diga claramente que a base não cobre o assunto e sugira consultar a fonte oficial.`;
 
 const LIMITE_HISTORICO = 8; // últimas mensagens enviadas como contexto
-const MAX_CARACTERES_HISTORICO = 2000; // corta respostas antigas longas para economizar cota
+const MAX_CARACTERES_HISTORICO = 2000; // limita mensagens antigas para economizar cota
 
 /** Monta o texto dos trechos numerados [1], [2]... (Trecho do contrato). */
 export function formatarTrechos(trechos) {
@@ -63,10 +63,15 @@ export function montarInstrucoes(trechos, { buscaWeb }) {
 
 /** Últimas mensagens do histórico (MensagemHistorico[]), sempre começando por uma pergunta. */
 export function recortarHistorico(historico) {
-  const recentes = historico.slice(-LIMITE_HISTORICO);
+  const recentes = historico
+    .filter((m) => typeof m?.conteudo === 'string' && m.conteudo.trim())
+    .slice(-LIMITE_HISTORICO);
   while (recentes.length && recentes[0].papel !== 'user') recentes.shift();
-  return recentes.map((m) => ({
-    papel: m.papel === 'assistant' ? 'assistant' : 'user',
-    conteudo: m.conteudo.length > MAX_CARACTERES_HISTORICO ? m.conteudo.slice(0, MAX_CARACTERES_HISTORICO) + '…' : m.conteudo,
-  }));
+  return recentes.map((m, indice) => {
+    const antiga = indice < recentes.length - 1;
+    const conteudo = antiga && m.conteudo.length > MAX_CARACTERES_HISTORICO
+      ? m.conteudo.slice(0, MAX_CARACTERES_HISTORICO) + '…'
+      : m.conteudo;
+    return { papel: m.papel === 'assistant' ? 'assistant' : 'user', conteudo };
+  });
 }

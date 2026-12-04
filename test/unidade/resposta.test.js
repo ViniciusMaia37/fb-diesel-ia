@@ -2,6 +2,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { gerarResposta, provedorAtivo, ehFonteOficial, linksDaWeb } from '../../src/ia/resposta.js';
+import { montarInstrucoes, recortarHistorico } from '../../src/ia/prompt.js';
 
 const TRECHOS = [
   {
@@ -105,8 +106,10 @@ test('Gemini com busca no Google: texto, links classificados e sugestões de pes
   assert.deepEqual(r.web.links.map((l) => [l.dominio, l.oficial]), [['gov.br', true], ['setcesp.org.br', false]]);
   assert.match(r.web.sugestoesPesquisa, /chip/);
 
-  assert.match(pedido.url, /models\/gemini-2\.5-flash:streamGenerateContent\?alt=sse$/);
+  assert.match(pedido.url, /models\/gemini-3\.5-flash-lite:streamGenerateContent\?alt=sse$/);
   assert.equal(pedido.opcoes.headers['x-goog-api-key'], 'chave-falsa');
+  assert.ok(pedido.opcoes.signal instanceof AbortSignal);
+  assert.equal(pedido.corpo.generationConfig.temperature, undefined);
   assert.deepEqual(pedido.corpo.tools, [{ googleSearch: {} }]);
   assert.match(pedido.corpo.systemInstruction.parts[0].text, /ORDEM DE CONFIABILIDADE/);
   assert.deepEqual(pedido.corpo.contents.map((c) => c.role), ['user', 'model', 'user']);
@@ -129,6 +132,32 @@ test('Gemini com limite de uso (429) cai no plano B', async () => {
   globalThis.fetch = async () => new Response('{"error":{"code":429}}', { status: 429 });
   const r = await gerarResposta({ IA_PROVEDOR: 'gemini', GEMINI_API_KEY: 'x' }, HISTORICO, TRECHOS);
   assert.equal(r.origem, 'trechos');
+  assert.match(r.texto, /cota diária/);
+});
+
+test('Gemini sem texto cai no plano B sem atribuir a falha à cota', async () => {
+  const env = { IA_PROVEDOR: 'gemini', GEMINI_API_KEY: 'x' };
+  for (const evento of [
+    { candidates: [{ content: { parts: [{ text: 'Raciocínio', thought: true }] }, finishReason: 'MAX_TOKENS' }] },
+    { candidates: [{ finishReason: 'SAFETY' }] },
+    { error: { code: 503 } },
+  ]) {
+    globalThis.fetch = async () => new Response(streamSSE([`data: ${JSON.stringify(evento)}\n\n`]));
+    const pedacos = [];
+    const r = await gerarResposta(env, HISTORICO, TRECHOS, (p) => pedacos.push(p));
+    assert.equal(r.origem, 'trechos');
+    assert.match(r.texto, /não conseguiu gerar uma resposta/);
+    assert.match(r.texto, /\[1\]/);
+    assert.deepEqual(pedacos, [r.texto]);
+  }
+});
+
+test('Gemini que atinge o limite após emitir texto avisa sobre a interrupção', async () => {
+  const evento = { candidates: [{ content: { parts: [{ text: 'Resposta parcial' }] }, finishReason: 'MAX_TOKENS' }] };
+  globalThis.fetch = async () => new Response(streamSSE([`data: ${JSON.stringify(evento)}\n\n`]));
+  const r = await gerarResposta({ IA_PROVEDOR: 'gemini', GEMINI_API_KEY: 'x' }, HISTORICO, TRECHOS);
+  assert.equal(r.origem, 'ia');
+  assert.match(r.texto, /^Resposta parcial[\s\S]*limite de tamanho/);
 });
 
 test('erro no meio da resposta avisa a interrupção, sem misturar com o plano B', async () => {
@@ -152,6 +181,42 @@ test('erro no meio da resposta avisa a interrupção, sem misturar com o plano B
   assert.match(r.texto, /^Começo da resposta/);
   assert.match(r.texto, /interrompida/);
   assert.equal(pedacos.join(''), r.texto);
+});
+
+test('falha na entrega cancela o stream e propaga o erro sem chamar o callback de novo', async () => {
+  let cancelou = false;
+  const stream = new ReadableStream({
+    start(controlador) {
+      controlador.enqueue(new TextEncoder().encode('data: {"response":"Começo da resposta"}\n\n'));
+    },
+    cancel() { cancelou = true; },
+  });
+  const erro = new SyntaxError('o cliente fechou a conexão');
+  const pedacos = [];
+  await assert.rejects(gerarResposta({ AI: { run: async () => stream } }, HISTORICO, TRECHOS, async (p) => {
+    pedacos.push(p);
+    throw erro;
+  }), (recebido) => recebido === erro);
+
+  assert.equal(cancelou, true);
+  assert.equal(stream.locked, false);
+  assert.deepEqual(pedacos, ['Começo da resposta']);
+});
+
+test('limita mensagens antigas sem cortar a pergunta atual nem incluir mensagens vazias', () => {
+  const pergunta = 'x'.repeat(2000) + ' Qual é o prazo?';
+  const falasAntigas = Array.from({ length: 9 }, (_, i) => ({ papel: i % 2 ? 'assistant' : 'user', conteudo: `Fala ${i}` }));
+  const recentes = recortarHistorico([
+    ...falasAntigas,
+    { papel: 'assistant', conteudo: 'y'.repeat(2100) },
+    { papel: 'assistant', conteudo: null },
+    { papel: 'user', conteudo: pergunta },
+  ]);
+  assert.deepEqual(recentes[0], falasAntigas[4]);
+  assert.equal(recentes.length, 7);
+  assert.equal(recentes.at(-2).conteudo, 'y'.repeat(2000) + '…');
+  assert.equal(recentes.at(-1).conteudo, pergunta);
+  assert.match(montarInstrucoes([], { buscaWeb: false }), /Nenhum trecho relevante/);
 });
 
 test('classifica fonte oficial x secundária pelo domínio', () => {

@@ -2,19 +2,20 @@
 //
 // Provedores (variável IA_PROVEDOR):
 //   - "workers-ai" (padrão): IA gratuita do Cloudflare (binding env.AI, modelo env.AI_MODEL).
-//   - "gemini": Google Gemini pela API REST (segredo GEMINI_API_KEY). Plano gratuito do Google.
-//     Com IA_BUSCA_WEB = "on", a Gemini pesquisa no Google, priorizando fontes oficiais.
+//   - "gemini": Google Gemini pela API REST (segredo GEMINI_API_KEY).
+//     A busca opcional depende do modelo e do plano da API.
 // Sem IA (AI_MODE = "off", sem chave ou cota esgotada) responde com os trechos da base (plano B).
-import { offlineAnswer } from '../ai.js';
+import { offlineAnswer, streamWorkersAI } from '../ai.js';
 import { montarInstrucoes, recortarHistorico } from './prompt.js';
+import { lerSSE } from './sse.js';
 
 const MODELO_WORKERS_AI = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
-const MODELO_GEMINI = 'gemini-2.5-flash'; // gratuito, com busca no Google grátis até 500 pedidos/dia
+const MODELO_GEMINI = 'gemini-3.5-flash-lite';
 const URL_GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
 const MAX_TOKENS = 1200;
 
-// Domínios considerados fonte OFICIAL (governo, legislativo, judiciário, ministério público)
-const SUFIXOS_OFICIAIS = ['.gov.br', '.leg.br', '.jus.br', '.mp.br', '.def.br'];
+// Domínios considerados fonte oficial pelo contrato.
+const SUFIXOS_OFICIAIS = ['.gov.br', '.leg.br', '.jus.br', '.mp.br'];
 
 export function ehFonteOficial(dominio) {
   const d = String(dominio || '').toLowerCase().replace(/^www\./, '');
@@ -29,10 +30,10 @@ export function provedorAtivo(env) {
 }
 
 /** Plano B: os trechos mais relevantes da base, sem IA. */
-function planoB(trechos, motivo, aoReceberTexto) {
+async function planoB(trechos, motivo, aoReceberTexto) {
   const chunks = trechos.map((t) => ({ docTitle: t.documentoTitulo, heading: t.secao, text: t.texto }));
   const texto = offlineAnswer(chunks, motivo);
-  aoReceberTexto(texto);
+  await aoReceberTexto(texto);
   return { texto, origem: 'trechos' };
 }
 
@@ -45,26 +46,35 @@ export async function gerarResposta(env, historico, trechos, aoReceberTexto = ()
   if (!provedor) return planoB(trechos, 'off', aoReceberTexto);
 
   let texto = '';
-  const emitir = (pedaco) => {
+  let falhouAoEnviar = false;
+  const emitir = async (pedaco) => {
     if (!pedaco) return;
+    try {
+      await aoReceberTexto(pedaco);
+    } catch (erro) {
+      falhouAoEnviar = true;
+      throw erro;
+    }
     texto += pedaco;
-    aoReceberTexto(pedaco);
   };
 
+  let extra;
   try {
-    const extra = provedor === 'gemini'
+    extra = provedor === 'gemini'
       ? await respostaGemini(env, historico, trechos, emitir)
       : await respostaWorkersAI(env, historico, trechos, emitir);
-    if (!texto) return planoB(trechos, 'quota', aoReceberTexto);
-    return { texto, origem: 'ia', ...extra };
   } catch (err) {
+    if (falhouAoEnviar) throw err;
     console.error('[IA] erro ao gerar resposta:', err?.status || '', err?.message || err);
-    // Nada foi enviado ainda: cai para o plano B (cota esgotada, IA fora do ar, chave inválida)
-    if (!texto) return planoB(trechos, 'quota', aoReceberTexto);
-    // Já saiu parte da resposta: avisa que foi interrompida, sem misturar com o plano B
-    emitir('\n\n_(A resposta foi interrompida. Tente novamente em instantes.)_');
+    if (!texto.trim()) {
+      const semCota = Number(err?.status) === 429 || err?.status === 'RESOURCE_EXHAUSTED' || /quota/i.test(err?.message || '');
+      return planoB(trechos, semCota ? 'quota' : 'unavailable', aoReceberTexto);
+    }
+    await emitir('\n\n_(A resposta foi interrompida. Tente novamente em instantes.)_');
     return { texto, origem: 'ia' };
   }
+  if (!texto.trim()) return planoB(trechos, 'unavailable', aoReceberTexto);
+  return { texto, origem: 'ia', ...extra };
 }
 
 // ---------- Workers AI (Cloudflare) ----------
@@ -74,19 +84,7 @@ async function respostaWorkersAI(env, historico, trechos, emitir) {
     { role: 'system', content: montarInstrucoes(trechos, { buscaWeb: false }) },
     ...recortarHistorico(historico).map((m) => ({ role: m.papel, content: m.conteudo })),
   ];
-  const stream = await env.AI.run(env.AI_MODEL || MODELO_WORKERS_AI, {
-    messages: mensagens,
-    stream: true,
-    max_tokens: MAX_TOKENS,
-    temperature: 0.2,
-  });
-  // Server-Sent Events: linhas "data: {...}" terminando em "data: [DONE]"
-  await lerSSE(stream, (dado) => {
-    if (dado === '[DONE]') return;
-    const obj = JSON.parse(dado);
-    emitir(obj.response ?? obj.choices?.[0]?.delta?.content ?? '');
-  });
-  return {};
+  await streamWorkersAI(env, mensagens, emitir, env.AI_MODEL || MODELO_WORKERS_AI);
 }
 
 // ---------- Gemini (Google) ----------
@@ -99,7 +97,7 @@ async function respostaGemini(env, historico, trechos, emitir) {
       role: m.papel === 'assistant' ? 'model' : 'user',
       parts: [{ text: m.conteudo }],
     })),
-    generationConfig: { maxOutputTokens: MAX_TOKENS, temperature: 0.2 },
+    generationConfig: { maxOutputTokens: MAX_TOKENS },
   };
   if (buscaWeb) corpo.tools = [{ googleSearch: {} }];
 
@@ -108,6 +106,7 @@ async function respostaGemini(env, historico, trechos, emitir) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
     body: JSON.stringify(corpo),
+    signal: AbortSignal.timeout(60_000),
   });
   if (!resp.ok || !resp.body) {
     const err = new Error(`Gemini respondeu ${resp.status}`);
@@ -117,16 +116,23 @@ async function respostaGemini(env, historico, trechos, emitir) {
 
   let fundamentacao = null;
   let motivoFim = null;
-  await lerSSE(resp.body, (dado) => {
-    const obj = JSON.parse(dado);
-    const cand = obj.candidates?.[0];
+  let enviouTexto = false;
+  await lerSSE(resp.body, async (evento) => {
+    const cand = evento?.candidates?.[0];
     if (cand?.finishReason) motivoFim = cand.finishReason;
     if (cand?.groundingMetadata) fundamentacao = cand.groundingMetadata;
     for (const parte of cand?.content?.parts || []) {
-      if (parte.text && !parte.thought) emitir(parte.text);
+      if (typeof parte.text === 'string' && !parte.thought) {
+        enviouTexto ||= /\S/.test(parte.text);
+        await emitir(parte.text);
+      }
     }
   });
-  if (motivoFim === 'MAX_TOKENS') emitir('\n\n_(Resposta interrompida por limite de tamanho. Peça para continuar.)_');
+  if (motivoFim === 'MAX_TOKENS' && enviouTexto) {
+    await emitir('\n\n_(Resposta interrompida por limite de tamanho. Peça para continuar.)_');
+  } else if (motivoFim && motivoFim !== 'STOP') {
+    throw new Error(`Gemini encerrou a resposta: ${motivoFim}`);
+  }
 
   return fundamentacao ? { web: linksDaWeb(fundamentacao) } : {};
 }
@@ -156,34 +162,4 @@ function dominioDe(url) {
   } catch {
     return '';
   }
-}
-
-// ---------- Leitura de Server-Sent Events ----------
-
-async function lerSSE(stream, aoReceberDado) {
-  const leitor = stream.getReader();
-  const decodificador = new TextDecoder();
-  let buffer = '';
-  const processarLinha = (linha) => {
-    linha = linha.trim();
-    if (!linha.startsWith('data:')) return;
-    const dado = linha.slice(5).trim();
-    if (!dado) return;
-    try {
-      aoReceberDado(dado);
-    } catch (err) {
-      if (!(err instanceof SyntaxError)) throw err; // linha JSON quebrada: ignora
-    }
-  };
-  for (;;) {
-    const { value, done } = await leitor.read();
-    if (done) break;
-    buffer += decodificador.decode(value, { stream: true });
-    let nl;
-    while ((nl = buffer.indexOf('\n')) >= 0) {
-      processarLinha(buffer.slice(0, nl));
-      buffer = buffer.slice(nl + 1);
-    }
-  }
-  processarLinha(buffer + decodificador.decode());
 }

@@ -1,4 +1,5 @@
 // Respostas com a IA gratuita do Cloudflare (Workers AI), usando os trechos da base
+import { lerSSE } from './ia/sse.js';
 
 const HISTORY_LIMIT = 8; // últimas mensagens enviadas como contexto
 const MAX_HISTORY_CHARS = 2000; // corta respostas antigas longas para economizar a cota diária
@@ -63,50 +64,36 @@ export async function generateAnswer(env, history, chunks, onDelta) {
     ...toModelHistory(history),
   ];
 
-  const stream = await env.AI.run(env.AI_MODEL, {
+  return streamWorkersAI(env, messages, onDelta);
+}
+
+export async function streamWorkersAI(env, messages, onDelta, model = env.AI_MODEL) {
+  const stream = await env.AI.run(model, {
     messages,
     stream: true,
     max_tokens: 1200,
     temperature: 0.2,
   });
 
-  // Workers AI devolve Server-Sent Events: linhas "data: {...}" terminando em "data: [DONE]"
-  const reader = stream.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
   let text = '';
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    let nl;
-    while ((nl = buffer.indexOf('\n')) >= 0) {
-      const line = buffer.slice(0, nl).trim();
-      buffer = buffer.slice(nl + 1);
-      if (!line.startsWith('data:')) continue;
-      const data = line.slice(5).trim();
-      if (data === '[DONE]') continue;
-      let piece = '';
-      try {
-        const obj = JSON.parse(data);
-        piece = obj.response ?? obj.choices?.[0]?.delta?.content ?? '';
-      } catch {
-        continue;
-      }
-      if (piece) {
-        text += piece;
-        onDelta(piece);
-      }
+  await lerSSE(stream, async (event) => {
+    const piece = event?.response ?? event?.choices?.[0]?.delta?.content;
+    if (typeof piece === 'string' && piece) {
+      text += piece;
+      await onDelta(piece);
     }
-  }
+  });
   return text;
 }
 
-/** Sem IA (desligada ou cota esgotada): devolve os trechos mais relevantes da base. */
+/** Sem resposta da IA, devolve os trechos mais relevantes da base. */
 export function offlineAnswer(chunks, reason) {
-  const intro = reason === 'quota'
-    ? '_A cota diária gratuita da IA acabou ou a IA está indisponível agora. Enquanto isso, estes são os trechos mais relevantes da base:_'
-    : '_A IA está desligada. Estes são os trechos mais relevantes da base de conhecimento:_';
+  let intro = '_A IA está desligada. Estes são os trechos mais relevantes da base de conhecimento:_';
+  if (reason === 'quota') {
+    intro = '_A cota diária gratuita da IA acabou ou a IA está indisponível agora. Enquanto isso, estes são os trechos mais relevantes da base:_';
+  } else if (reason === 'unavailable') {
+    intro = '_A IA não conseguiu gerar uma resposta. Estes são os trechos mais relevantes da base:_';
+  }
   if (!chunks.length) {
     return `${intro}\n\nNão encontrei trechos da base relacionados à sua pergunta. Tente outras palavras ou consulte a aba **Fontes**.`;
   }

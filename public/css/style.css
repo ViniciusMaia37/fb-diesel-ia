@@ -459,3 +459,56 @@ h1, h2, h3 { margin: 0; line-height: 1.2; }
   .modal__body .grid-2 { grid-template-columns: 1fr; }
   .source-row { flex-wrap: wrap; }
 }
+
+/* Tabelas dentro do texto (documentos e respostas) */
+.md-table { overflow-x: auto; margin: 0.75rem 0; }
+.md-table table { border-collapse: collapse; width: 100%; font-size: 0.92em; }
+.md-table th, .md-table td { border: 1px solid var(--line-2); padding: 0.45rem 0.6rem; text-align: left; vertical-align: top; }
+.md-table th { background: var(--teal-50); color: var(--teal-800); }
+
+/* Painel estreito: esconde "Último acesso" para a coluna Status caber */
+@media (max-width: 1100px) {
+  #users-table th:nth-child(5), #users-table td:nth-child(5) { display: none; }
+}
+
+/* Fontes da resposta: recolhidas atrás de um botão (só abre quando o usuário clica) */
+.msg-sources { margin-top: 12px; padding-top: 0; border-top: 0; }
+.msg-sources__toggle {
+  display: inline-flex; align-items: center; gap: 6px;
+  list-style: none; cursor: pointer; user-select: none;
+  font: 600 12px var(--font); color: var(--teal);
+  background: var(--teal-50); border: 1px solid transparent; border-radius: 999px;
+  padding: 5px 10px 5px 9px;
+  transition: background .15s, border-color .15s;
+}
+.msg-sources__toggle::-webkit-details-marker { display: none; }
+.msg-sources__toggle:hover { border-color: var(--teal); }
+.msg-sources__toggle:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.msg-sources__toggle svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.msg-sources__count { font: 600 11px var(--font-mono); background: var(--white); border-radius: 999px; padding: 0 6px; }
+.msg-sources__chevron { transition: transform .15s; }
+.msg-sources[open] .msg-sources__chevron { transform: rotate(180deg); }
+.msg-sources[open] .msg-sources__toggle { background: var(--teal); color: var(--white); }
+.msg-sources[open] .msg-sources__count { color: var(--teal); }
+.msg-sources[open] > .source-row:first-of-type { margin-top: 8px; }
+
+/* Dica (tooltip) ao passar o mouse ou focar com o teclado */
+.tip {
+  position: relative; display: inline-block; margin-left: 4px;
+  font-size: 12px; font-weight: 500; color: var(--muted);
+  border-bottom: 1px dotted var(--muted-2); cursor: help;
+}
+.tip::after {
+  content: attr(data-tip);
+  position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 20;
+  width: max-content; max-width: 260px;
+  padding: 8px 10px; border-radius: 8px;
+  background: var(--ink); color: var(--white);
+  font-size: 12px; font-weight: 400; line-height: 1.4; text-transform: none; letter-spacing: 0;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .18);
+  opacity: 0; visibility: hidden; transform: translateY(4px);
+  transition: opacity .15s, transform .15s, visibility .15s;
+  pointer-events: none;
+}
+.tip:hover::after, .tip:focus-visible::after { opacity: 1; visibility: visible; transform: translateY(0); }
+.tip:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; border-radius: 2px; }

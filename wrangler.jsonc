@@ -13,39 +13,32 @@
     "run_worker_first": ["/api/*"]
   },
 
-  // Banco de dados D1 (SQLite). O database_id é preenchido depois do "wrangler d1 create".
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "fb-diesel-ia",
-      "database_id": "00000000-0000-0000-0000-000000000000",
-      "migrations_dir": "migrations"
-    }
-  ],
-
   // IA gratuita do Cloudflare (cota diária). Ao acabar a cota, o chat mostra só os trechos da base.
   "ai": { "binding": "AI" },
 
+  // Banco e login: Supabase. A chave publicável é pública por definição (o RLS protege os dados).
+  // A chave secreta NÃO fica aqui: vai como secret (npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY).
   "vars": {
     "AI_MODE": "on",
     "AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-    "SESSION_HOURS": "12"
+    "SESSION_HOURS": "12",
+    "SUPABASE_URL": "https://qqxdmgdttsymxuobwqgf.supabase.co",
+    "SUPABASE_ANON_KEY": "sb_publishable_87ZwxHJyJKmGMZVhUJfZAg_AfTdifXe"
   },
 
   "observability": { "enabled": true },
 
   // Ambiente de teste local, sem IA (não precisa de login no Cloudflare): wrangler dev --env test
+  // Usa o mesmo Supabase; a chave secreta vem do arquivo .dev.vars.
   "env": {
     "test": {
-      "d1_databases": [
-        {
-          "binding": "DB",
-          "database_name": "fb-diesel-ia",
-          "database_id": "00000000-0000-0000-0000-000000000000",
-          "migrations_dir": "migrations"
-        }
-      ],
-      "vars": { "AI_MODE": "off", "AI_MODEL": "", "SESSION_HOURS": "12" }
+      "vars": {
+        "AI_MODE": "off",
+        "AI_MODEL": "",
+        "SESSION_HOURS": "12",
+        "SUPABASE_URL": "https://qqxdmgdttsymxuobwqgf.supabase.co",
+        "SUPABASE_ANON_KEY": "sb_publishable_87ZwxHJyJKmGMZVhUJfZAg_AfTdifXe"
+      }
     }
   }
 }

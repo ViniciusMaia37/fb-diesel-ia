@@ -81,6 +81,8 @@ Todas as consultas rodam **com o token do usuário** (`usuario.accessToken`), en
 |---|---|
 | `Trecho` | `documentoId`, `documentoTitulo`, `secao`, `categoria`, `fonte`, `url`, `verificadoEm`, `texto`, `relevancia` (número, maior = mais relevante) |
 | `MensagemHistorico` | `papel` (`'user'` \| `'assistant'`), `conteudo` |
+| `RespostaWeb` | `links` (`LinkWeb[]`), `sugestoesPesquisa` (HTML do Google ou `null`) |
+| `LinkWeb` | `titulo`, `url` (sem alterar), `dominio`, `oficial` (boolean: `.gov.br`, `.leg.br`, `.jus.br`, `.mp.br`) |
 
 ### Funções
 
@@ -89,8 +91,10 @@ Todas as consultas rodam **com o token do usuário** (`usuario.accessToken`), en
 | `indexarDocumento(env, documento)` | `Promise<{ trechos: number }>` | divide o `Documento` em trechos, gera embeddings e grava, substituindo os trechos anteriores do mesmo documento. Chamado ao salvar um documento. 400 se faltar `id` ou `conteudo` |
 | `removerDocumento(env, documentoId)` | `Promise<void>` | apaga todos os trechos do documento, que deixa de aparecer em `buscarTrechos`. Chamado logo depois de `documentos.excluir`. Não falha se o documento já não tiver trechos |
 | `buscarTrechos(env, pergunta, { limite = 6 } = {})` | `Promise<Trecho[]>` | ordenados por `relevancia` decrescente; no máximo `limite` |
-| `gerarResposta(env, historico, trechos, aoReceberTexto)` | `Promise<{ texto: string, origem: 'ia' \| 'trechos' }>` | chama `aoReceberTexto(pedaco)` a cada pedaço. `origem: 'trechos'` quando a IA está desligada ou sem cota (plano B) |
+| `gerarResposta(env, historico, trechos, aoReceberTexto)` | `Promise<{ texto: string, origem: 'ia' \| 'trechos', web?: RespostaWeb }>` | chama `aoReceberTexto(pedaco)` a cada pedaço. `origem: 'trechos'` quando a IA está desligada ou falha antes de responder (plano B). `web` só vem quando a busca na web foi usada |
 
 Na versão real (etapa 4a), a tabela `document_chunks` também deve ter chave estrangeira para `documents` com `ON DELETE CASCADE`, e `buscar_trechos` deve ignorar documentos excluídos. Assim, um documento apagado nunca reaparece nas respostas, mesmo que `removerDocumento` não seja chamado.
+
+**Busca na web (Gemini):** quando `web` vier, a tela deve mostrar os `links` sem alterar e o HTML de `sugestoesPesquisa` junto da resposta. Isso é exigência dos termos da busca do Google na Gemini. A busca fica desligada (`IA_BUSCA_WEB` diferente de `"on"`) até a etapa 5 ligar essa exibição. No modelo padrão (`gemini-3.5-flash-lite`), a busca pela API exige faturamento, conforme a [tabela de preços do Google](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite).
 
 `historico` é `MensagemHistorico[]` e termina com a pergunta atual. As citações `[1]`, `[2]` na resposta referem-se à posição do trecho em `trechos` (começando em 1).

@@ -90,6 +90,7 @@ Todas as consultas rodam **com o token do usuário** (`usuario.accessToken`), en
 |---|---|---|
 | `indexarDocumento(env, documento)` | `Promise<{ trechos: number }>` | divide o `Documento` em trechos, gera embeddings e grava, substituindo os trechos anteriores do mesmo documento. Chamado ao salvar um documento. 400 se faltar `id` ou `conteudo` |
 | `removerDocumento(env, documentoId)` | `Promise<void>` | apaga todos os trechos do documento, que deixa de aparecer em `buscarTrechos`. Chamado logo depois de `documentos.excluir`. Não falha se o documento já não tiver trechos |
+| `reindexarTudo(env, documentos, aoProgredir?)` | `Promise<{ documentos: number, trechos: number, falhas: Array<{ id, titulo, erro }> }>` | comando "reindexar tudo": chama `indexarDocumento` para cada `Documento` completo, um por vez. Um documento com erro não interrompe os outros; ele vai para `falhas` |
 | `buscarTrechos(env, pergunta, { limite = 6 } = {})` | `Promise<Trecho[]>` | ordenados por `relevancia` decrescente; no máximo `limite` |
 | `gerarResposta(env, historico, trechos, aoReceberTexto)` | `Promise<{ texto: string, origem: 'ia' \| 'trechos', web?: RespostaWeb }>` | chama `aoReceberTexto(pedaco)` a cada pedaço. `origem: 'trechos'` quando a IA está desligada ou falha antes de responder (plano B). `web` só vem quando a busca na web foi usada |
 

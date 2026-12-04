@@ -1,14 +1,20 @@
 ---
-titulo: Fontes oficiais para consulta de legislação de combustíveis
+titulo: Fontes oficiais para consulta de legislação de transporte e combustíveis
 categoria: Referência
-fonte: Portais oficiais do Governo Federal, ANP, CONFAZ, CONTRAN e CONAMA
-url: https://www.gov.br/anp/pt-br/assuntos/legislacao
-verificado_em: 2026-11-27
+fonte: Portais oficiais do Governo Federal, ANTT, ANP, CONFAZ, CONTRAN, CONAMA, SUSEP e STF
+url: https://www4.planalto.gov.br/legislacao
+verificado_em: 2026-12-01
 ---
 
 ## Onde buscar a legislação atualizada
 
 - **Planalto (leis, leis complementares e decretos federais):** https://www4.planalto.gov.br/legislacao
+- **ANTT - legislação (ANTTlegis):** https://anttlegis.antt.gov.br
+- **ANTT - RNTRC, piso de frete, CIOT e produtos perigosos:** https://www.gov.br/antt/pt-br/assuntos/cargas
+- **SUSEP - normas de seguros:** https://www.gov.br/susep/pt-br
+- **STF - acompanhamento de processos (ex.: ADI 5322, Lei do Motorista):** https://portal.stf.jus.br
+- **Inmetro - cronotacógrafo:** https://cronotacografo.rbmlq.gov.br
+- **Portais do CT-e e do MDF-e:** https://www.cte.fazenda.gov.br e https://dfe-portal.svrs.rs.gov.br/MDFE
 - **ANP - legislação e resoluções:** https://www.gov.br/anp/pt-br/assuntos/legislacao
 - **ANP - preços (LPC semanal e série histórica):** https://www.gov.br/anp/pt-br/assuntos/precos-e-defesa-da-concorrencia/precos
 - **CONFAZ - convênios de ICMS:** https://www.confaz.fazenda.gov.br/legislacao/convenios

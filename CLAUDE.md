@@ -1,4 +1,4 @@
-# CLAUDE.md — Assistente Diesel FB
+# CLAUDE.md — Perito Legislação FB
 
 Regras para o Claude Code de **todos** da equipe. Leia antes de qualquer alteração.
 
@@ -9,7 +9,9 @@ Regras para o Claude Code de **todos** da equipe. Leia antes de qualquer altera�
 
 ## O projeto
 
-Chatbot com IA para os consultores da FB Consult tirarem dúvidas sobre a legislação do diesel e o Método FB, sempre citando as fontes.
+Chatbot com IA (**Perito Legislação FB**, antes "Assistente Diesel") para os consultores da FB Consult tirarem dúvidas sobre a **legislação do transporte rodoviário de cargas** (ANTT, jornada do motorista, trânsito e pesos, seguros, documentos fiscais, produtos perigosos e diesel) e o Método FB, sempre citando as fontes. O repositório e os projetos técnicos mantêm o nome `fb-diesel-ia` para não quebrar links e configurações.
+
+**Conteúdo jurídico:** todo documento novo em `knowledge/` traz `fonte`, `url` oficial e `verificado_em`. O que não foi confirmado em fonte primária fica marcado com "*Atenção: confirmar…*".
 
 - **Hospedagem:** Cloudflare Workers (plano gratuito). As telas ficam em `public/` (HTML/CSS/JS puros) e a API em `src/worker.js`.
 - **Banco e login:** Supabase (Postgres com RLS + Supabase Auth). A migração do D1 para o Supabase está em andamento. Veja `docs/PLANEJAMENTO.md`.

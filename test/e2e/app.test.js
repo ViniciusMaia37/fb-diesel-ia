@@ -147,7 +147,7 @@ test('fluxo completo: admin, consultor, chat e histórico', async () => {
   // telas estáticas servidas
   const page = await fetch(BASE + '/');
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /Assistente Diesel/);
+  assert.match(await page.text(), /Perito Legislação FB/);
 });
 
 test('bloqueio após 5 tentativas erradas', async () => {

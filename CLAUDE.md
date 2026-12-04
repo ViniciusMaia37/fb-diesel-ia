@@ -36,14 +36,15 @@ Documentos de referência: `docs/PLANEJAMENTO.md` (etapas), `docs/arquitetura.md
 
 1. Pegue uma **issue** atribuída a você. Uma issue = uma branch = um PR pequeno.
 2. Crie a branch a partir da `main` atualizada: `feat/banco-...`, `feat/login-...`, `feat/ia-...`, `chore/...`, `fix/...`.
-3. Commits em português, no imperativo e curtos: "Adiciona tabela de conversas", "Corrige renovação do token".
-4. **Nunca faça push na `main`, nunca faça merge e nunca use `--force` em branch dos outros.**
-5. Antes de abrir o PR:
+3. **Todo PR aponta para a `main`. Se o seu trabalho depende de um PR ainda aberto, espere o merge dele e só então abra o seu.**
+4. Commits em português, no imperativo e curtos: "Adiciona tabela de conversas", "Corrige renovação do token".
+5. **Nunca faça push na `main`, nunca faça merge e nunca use `--force` em branch dos outros.**
+6. Antes de abrir o PR:
    - rode `npm test`;
    - rode `/code-review` no Claude Code e corrija o que for real;
    - confira que nenhum segredo entrou no diff.
-6. Abra o PR com o template preenchido. Cite a issue (`Fecha #N`) e peça revisão do colega. O instrutor é marcado automaticamente pelo CODEOWNERS.
-7. Responda aos comentários com novos commits na mesma branch. O instrutor aprova e faz o merge.
+7. Abra o PR com o template preenchido. Cite a issue (`Fecha #N`) e peça revisão do colega. O instrutor é marcado automaticamente pelo CODEOWNERS.
+8. Responda aos comentários com novos commits na mesma branch. O instrutor aprova e faz o merge.
 
 ## Comandos
 

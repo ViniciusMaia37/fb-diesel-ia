@@ -481,7 +481,7 @@ function sourcesHtml(sources) {
           </div>
           <div class="source-row__actions">
             <button type="button" data-open-doc="${s.docId}">Ver documento</button>
-            ${s.url ? `<a href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">Fonte oficial ↗</a>` : ''}
+            ${s.url && !isInternal(s.category) ? `<a href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">Fonte oficial ↗</a>` : ''}
           </div>
         </div>`).join('')}
     </div>`;
@@ -596,6 +596,7 @@ async function streamAnswer(convId, text, msgEl) {
         answer += `${answer ? '\n\n' : ''}_${data.message}_`;
         paint();
       } else if (ev === 'done') {
+        if (Array.isArray(data.sources)) sources = data.sources; // só as fontes citadas na resposta
         const conv = state.conversations.find((c) => c.id === convId);
         if (conv && data.conversation) {
           Object.assign(conv, data.conversation);
@@ -636,11 +637,12 @@ $('#doc-categories').addEventListener('click', (ev) => {
   if (!chip) return;
   state.docCategory = chip.dataset.cat;
   renderDocCategories();
-  renderDocList();
+  renderDocList({ seguirFiltro: true });
 });
-$('#doc-search').addEventListener('input', renderDocList);
+$('#doc-search').addEventListener('input', () => renderDocList({ seguirFiltro: true }));
 
-function renderDocList() {
+// seguirFiltro: ao filtrar, se o documento aberto saiu da lista, abre o primeiro que ficou
+function renderDocList({ seguirFiltro = false } = {}) {
   const q = $('#doc-search').value.trim().toLowerCase();
   const docs = state.documents.filter(
     (d) =>
@@ -655,6 +657,13 @@ function renderDocList() {
           <span class="muted">Verificado em ${fmtDate(d.verified_at)}</span>
         </button>`).join('')
     : '<p class="muted empty">Nenhum documento encontrado.</p>';
+  if (seguirFiltro && !docs.some((d) => d.id === state.docId)) {
+    if (docs.length) openDocument(docs[0].id);
+    else {
+      state.docId = null;
+      $('#doc-reader').innerHTML = '<p class="muted empty">Nenhum documento corresponde ao filtro.</p>';
+    }
+  }
 }
 
 $('#doc-list').addEventListener('click', (ev) => {
@@ -693,6 +702,11 @@ function openDocumentFromChat(id) {
 // ---------- Administração ----------
 
 async function loadAdmin() {
+  // Indicador enquanto os dados chegam do banco
+  const carregando = '<tbody><tr><td class="muted">Carregando…</td></tr></tbody>';
+  $('#admin-stats').innerHTML = '<div class="stat"><span>Carregando…</span><strong>…</strong></div>';
+  if (!adminUsers.length) $('#users-table').innerHTML = carregando;
+  if (!adminDocs.length) $('#docs-table').innerHTML = carregando;
   const [stats] = await Promise.all([api('/api/admin/stats'), loadUsers(), loadAdminDocs()]);
   $('#admin-stats').innerHTML = [
     ['Usuários ativos', stats.users],

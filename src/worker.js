@@ -1,7 +1,7 @@
 // FB Consult · Perito Legislação FB — API no Cloudflare Workers (Supabase + Workers AI)
 import * as auth from './auth.js';
 import { buildIndex, search } from './knowledge.js';
-import { aiEnabled, generateAnswer, offlineAnswer } from './ai.js';
+import { aiEnabled, generateAnswer, offlineAnswer, fontesCitadas } from './ai.js';
 import { ErroHttp } from './comum/erros.js';
 import { authApi, rest, lerJwt, ErroSupabase } from './supabase.js';
 
@@ -359,10 +359,12 @@ route('POST', '/api/conversations/:id/messages', async ({ env, ctx, request, tok
         await send('delta', { text: answer });
       }
 
+      // Guarda e mostra só as fontes que a resposta citou ([1], [2]...): sem citação, sem fonte
+      const citadas = fontesCitadas(answer, sources);
       const { dados: salva } = await rest(env, 'messages', {
         method: 'POST',
         token,
-        body: { conversation_id: conv.id, role: 'assistant', content: answer, sources },
+        body: { conversation_id: conv.id, role: 'assistant', content: answer, sources: citadas },
         retornar: true,
       });
       const { dados: atualizada } = await rest(env, `conversations?id=eq.${conv.id}&select=id,title,updated_at`, {
@@ -371,7 +373,7 @@ route('POST', '/api/conversations/:id/messages', async ({ env, ctx, request, tok
         body: { updated_at: agora() },
         retornar: true,
       });
-      await send('done', { messageId: salva?.[0]?.id, conversation: atualizada?.[0] });
+      await send('done', { messageId: salva?.[0]?.id, conversation: atualizada?.[0], sources: citadas });
     } catch (err) {
       console.error('[chat] erro:', err?.message || err);
       await send('error', { message: 'Não foi possível gerar a resposta agora. Tente novamente em instantes.' }).catch(() => {});

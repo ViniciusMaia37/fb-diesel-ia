@@ -459,3 +459,14 @@ h1, h2, h3 { margin: 0; line-height: 1.2; }
   .modal__body .grid-2 { grid-template-columns: 1fr; }
   .source-row { flex-wrap: wrap; }
 }
+
+/* Tabelas dentro do texto (documentos e respostas) */
+.md-table { overflow-x: auto; margin: 0.75rem 0; }
+.md-table table { border-collapse: collapse; width: 100%; font-size: 0.92em; }
+.md-table th, .md-table td { border: 1px solid var(--line-2); padding: 0.45rem 0.6rem; text-align: left; vertical-align: top; }
+.md-table th { background: var(--teal-50); color: var(--teal-800); }
+
+/* Painel estreito: esconde "Último acesso" para a coluna Status caber */
+@media (max-width: 1100px) {
+  #users-table th:nth-child(5), #users-table td:nth-child(5) { display: none; }
+}

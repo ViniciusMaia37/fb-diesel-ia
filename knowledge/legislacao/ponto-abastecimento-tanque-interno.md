@@ -18,7 +18,7 @@ Pontos principais:
 - O PA **não pode vender combustível a terceiros**: é só para consumo próprio.
 - O combustível deve ser comprado de **distribuidora autorizada ou TRR** (transportador-revendedor-retalhista).
 
-*Atenção: confirmar no texto vigente da Resolução 939/2023 os limites de capacidade a partir dos quais a autorização é exigida.*
+*Atenção: pendente de validação jurídica. Confirmar no texto vigente da Resolução ANP 939/2023 (com a 987/2025) se a autorização de operação vale para todo tanque de consumo próprio ou só acima de certa capacidade, e se a Resolução CONAMA 273/2000 continua sendo a norma de licenciamento aplicável no estado do cliente. Até a confirmação, trate como ponto a verificar, não como regra certa.*
 
 ## Licenciamento ambiental
 

@@ -441,6 +441,7 @@ $('#chat').addEventListener('click', (ev) => {
   if (cite) {
     const row = cite.closest('.msg__body')?.querySelector(`.source-row[data-n="${cite.dataset.n}"]`);
     if (row) {
+      row.closest('details').open = true; // as fontes ficam recolhidas: abre antes de destacar
       row.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       row.classList.add('is-flash');
       setTimeout(() => row.classList.remove('is-flash'), 1400);
@@ -468,8 +469,12 @@ function appendUserMessage(text) {
 function sourcesHtml(sources) {
   if (!sources?.length) return '';
   return `
-    <div class="msg-sources">
-      <p class="msg-sources__title">Fontes consultadas</p>
+    <details class="msg-sources">
+      <summary class="msg-sources__toggle">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h9l3 3v13H6z"/><path d="M9 11h6M9 15h6"/></svg>
+        Fontes <span class="msg-sources__count">${sources.length}</span>
+        <svg class="msg-sources__chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 10 4 4 4-4"/></svg>
+      </summary>
       ${sources.map((s) => `
         <div class="source-row" data-n="${s.n}">
           <span class="source-row__n">${s.n}</span>
@@ -484,7 +489,7 @@ function sourcesHtml(sources) {
             ${s.url && !isInternal(s.category) ? `<a href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">Fonte oficial ↗</a>` : ''}
           </div>
         </div>`).join('')}
-    </div>`;
+    </details>`;
 }
 
 function appendAssistantMessage(text, sources, { pending = false } = {}) {
@@ -787,7 +792,7 @@ function openUserForm(user) {
         </label>
       </div>
       ${editing ? '' : `
-      <label class="field"><span>Senha provisória <small>(opcional: deixe em branco para gerar automaticamente)</small></span>
+      <label class="field"><span>Senha provisória <span class="tip" tabindex="0" role="note" data-tip="Deixe em branco para o sistema gerar uma senha automaticamente. A pessoa troca a senha no primeiro acesso.">opcional</span></span>
         <input name="password" type="text" autocomplete="off" minlength="8" placeholder="Gerar automaticamente">
       </label>`}`,
     actions: [{ label: 'Cancelar' }, { label: editing ? 'Salvar' : 'Criar usuário', className: 'btn-primary', submit: true }],

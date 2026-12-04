@@ -132,6 +132,14 @@ export async function generateAnswer(env, history, chunks, onDelta) {
   return text;
 }
 
+/** Corta o trecho em até ~600 caracteres, sempre no fim de uma linha (não quebra tabelas nem listas). */
+export function resumirTrecho(texto, limite = 600) {
+  if (texto.length <= limite) return texto;
+  const corte = texto.lastIndexOf('\n', limite);
+  if (corte > limite * 0.4) return texto.slice(0, corte).trimEnd() + '\n\n…';
+  return texto.slice(0, limite).trimEnd() + '…';
+}
+
 /** Sem IA (desligada ou cota esgotada): devolve os trechos mais relevantes da base. */
 export function offlineAnswer(chunks, reason) {
   const intro = reason === 'quota'
@@ -145,7 +153,7 @@ export function offlineAnswer(chunks, reason) {
     chunks
       .slice(0, 4)
       .map((c, i) => {
-        const resumo = c.text.length > 600 ? c.text.slice(0, 600).trimEnd() + '…' : c.text;
+        const resumo = resumirTrecho(c.text);
         return `**${c.docTitle} — ${c.heading}** [${i + 1}]\n\n${resumo}`;
       })
       .join('\n\n')

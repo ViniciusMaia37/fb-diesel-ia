@@ -1,7 +1,7 @@
 // Ajustes no texto e nas fontes das respostas da IA (bugs encontrados no teste do site)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pedacoComoTexto, dataBR, hojeBR, fontesCitadas } from '../../src/ai.js';
+import { pedacoComoTexto, dataBR, hojeBR, fontesCitadas, resumirTrecho } from '../../src/ai.js';
 import { renderMarkdown } from '../../public/js/markdown.js';
 
 test('pedaço numérico do Workers AI recupera o espaço perdido ("julgada em2023")', () => {
@@ -28,4 +28,12 @@ test('Markdown renderiza tabelas', () => {
   assert.match(html, /<table>/);
   assert.match(html, /<th>Período<\/th>/);
   assert.match(html, /<strong>R\$ 1,17<\/strong>/);
+});
+
+test('resumo do trecho (IA desligada) não corta linha de tabela no meio', () => {
+  const linhas = Array.from({ length: 30 }, (_, i) => `| linha ${i} | valor ${i} |`).join('\n');
+  const r = resumirTrecho(linhas);
+  assert.ok(r.length < linhas.length);
+  assert.match(r, /\|\n\n…$/);
+  assert.equal(resumirTrecho('curto'), 'curto');
 });

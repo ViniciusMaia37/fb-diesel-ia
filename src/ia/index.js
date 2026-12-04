@@ -3,12 +3,14 @@
 // Indexação: com o Supabase configurado (SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY) e a Workers AI,
 // grava os trechos com embeddings em document_chunks (src/ia/indexacao.js, etapa 4b).
 // Sem isso (testes e ambiente local), guarda os trechos em memória, presos ao objeto `env`.
-// A busca ainda é a VERSÃO PROVISÓRIA em memória (BM25); a busca híbrida no banco vem no próximo PR.
+// Busca: com o banco configurado, busca híbrida (vetor + texto) pela função buscar_trechos (src/ia/busca.js);
+// sem banco, busca em memória por BM25.
 // A resposta (etapa 4c) é a versão real: src/ia/resposta.js (Workers AI ou Gemini, com plano B).
 import { splitIntoChunks, buildIndex, search } from '../knowledge.js';
 import { ErroHttp } from '../comum/erros.js';
 import { bancoConfigurado, removerTrechos } from './armazenamento.js';
 import { indexarNoBanco } from './indexacao.js';
+import { buscarTrechosNoBanco } from './busca.js';
 
 export { gerarResposta } from './resposta.js';
 
@@ -93,6 +95,7 @@ export async function removerDocumento(env, documentoId) {
  * @returns {Promise<Array<{documentoId, documentoTitulo, secao, categoria, fonte, url, verificadoEm, texto, relevancia}>>}
  */
 export async function buscarTrechos(env, pergunta, { limite = 6 } = {}) {
+  if (bancoConfigurado(env) && env.AI) return buscarTrechosNoBanco(env, pergunta, { limite });
   const m = memoria(env);
   if (!m.indice) m.indice = buildIndex([...m.documentos.values()]);
   return search(m.indice, String(pergunta || ''), limite).map((c) => ({

@@ -1,7 +1,8 @@
-// FB Consult · Assistente Diesel — API no Cloudflare Workers (D1 + Workers AI)
+// FB Consult · Perito Legislação FB — API no Cloudflare Workers (D1 + Workers AI)
 import * as auth from './auth.js';
 import { buildIndex, search } from './knowledge.js';
 import { aiEnabled, generateAnswer, offlineAnswer } from './ai.js';
+import { ErroHttp } from './comum/erros.js';
 
 const COOKIE_NAME = 'fbsid';
 const MAX_BODY = 1_000_000;
@@ -594,9 +595,10 @@ async function handleApi(request, env, ctx) {
     }
     return await r.handler({ env, ctx, request, user, params, secure });
   } catch (err) {
-    if (!(err instanceof HttpError)) console.error(err);
-    const status = err instanceof HttpError ? err.status : 500;
-    return json(status, { error: err instanceof HttpError ? err.message : 'Erro interno do servidor.' });
+    // HttpError (código atual) e ErroHttp (módulos novos, docs/contratos.md) são falhas esperadas
+    const esperado = err instanceof HttpError || err instanceof ErroHttp;
+    if (!esperado) console.error(err);
+    return json(esperado ? err.status : 500, { error: esperado ? err.message : 'Erro interno do servidor.' });
   }
 }
 

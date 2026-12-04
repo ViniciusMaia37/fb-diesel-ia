@@ -1,0 +1,7 @@
+# Copie para ".dev.vars" (fora do Git) e preencha com as chaves do projeto Supabase de desenvolvimento.
+# Painel do Supabase: projeto fb-diesel-dev -> Project Settings -> API Keys.
+# NUNCA cole valores reais neste arquivo de exemplo, em issues ou em PRs.
+
+SUPABASE_URL=https://qqxdmgdttsymxuobwqgf.supabase.co
+SUPABASE_ANON_KEY=
+SUPABASE_SERVICE_ROLE_KEY=

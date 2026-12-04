@@ -56,7 +56,8 @@ export function tokenize(text) {
 
 // ---------- Índice BM25 por trechos (seções "##") ----------
 
-function splitIntoChunks(doc) {
+/** Divide um documento em trechos, um por seção ("#", "##" ou "###"). */
+export function splitIntoChunks(doc) {
   const sections = [];
   let heading = 'Introdução';
   let buf = [];

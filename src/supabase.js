@@ -62,8 +62,9 @@ export async function authApi(env, caminho, { method = 'GET', body, token, admin
  * PostgREST: /rest/v1/<tabela>?filtros
  * Devolve { dados, total } (total só quando contar = true).
  */
-export async function rest(env, caminho, { method = 'GET', body, token, admin, retornar = false, contar = false } = {}) {
+export async function rest(env, caminho, { method = 'GET', body, token, admin, retornar = false, contar = false, upsert = false } = {}) {
   const prefer = [];
+  if (upsert) prefer.push('resolution=merge-duplicates'); // POST vira "insere ou atualiza"
   if (retornar) prefer.push('return=representation');
   if (contar) prefer.push('count=exact');
   const { corpo, res } = await chamar(`${base(env)}/rest/v1/${caminho}`, {

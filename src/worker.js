@@ -275,11 +275,46 @@ route('GET', '/api/conversations/:id', async ({ env, token, params }) => {
   const conv = await ownConversation(env, token, params.id);
   const { dados } = await rest(
     env,
-    `messages?conversation_id=eq.${conv.id}&select=id,role,content,sources,created_at&order=id.asc`,
+    `messages?conversation_id=eq.${conv.id}&select=id,role,content,sources,created_at,feedback(voto,comentario)&order=id.asc`,
     { token }
   );
-  const messages = (dados || []).map((m) => ({ ...m, sources: m.sources || [] }));
+  const messages = (dados || []).map(({ feedback, ...m }) => ({
+    ...m,
+    sources: m.sources || [],
+    feedback: feedback?.[0] || null, // avaliação do próprio usuário (RLS)
+  }));
   return json(200, { conversation: conv, messages });
+});
+
+// --- Avaliação das respostas (👍/👎) ---
+
+route('PUT', '/api/messages/:id/feedback', async ({ env, request, token, params }) => {
+  const id = idNumerico(params.id, 'Resposta não encontrada.');
+  const body = await readJson(request);
+  const voto = body.voto === 1 || body.voto === -1 ? body.voto : null;
+  if (!voto) throw new HttpError(400, 'Voto inválido.');
+  const comentario = str(body.comentario, 1000) || null;
+  try {
+    // O RLS só aceita respostas da IA nas conversas do próprio usuário
+    await rest(env, 'feedback?on_conflict=message_id,user_id', {
+      method: 'POST',
+      token,
+      upsert: true,
+      body: { message_id: id, voto, comentario, updated_at: agora() },
+    });
+  } catch (err) {
+    if (err instanceof ErroSupabase && (err.status === 403 || err.status === 409 || err.status === 401)) {
+      throw new HttpError(404, 'Resposta não encontrada.');
+    }
+    throw err;
+  }
+  return json(200, { feedback: { voto, comentario } });
+});
+
+route('DELETE', '/api/messages/:id/feedback', async ({ env, token, params }) => {
+  const id = idNumerico(params.id, 'Resposta não encontrada.');
+  await rest(env, `feedback?message_id=eq.${id}`, { method: 'DELETE', token });
+  return json(200, { ok: true });
 });
 
 route('PATCH', '/api/conversations/:id', async ({ env, request, token, params }) => {
@@ -595,6 +630,11 @@ route('DELETE', '/api/admin/documents/:id', async ({ env, token, params }) => {
   });
   if (!dados?.length) throw new HttpError(404, 'Documento não encontrado.');
   return json(200, { ok: true });
+}, { auth: 'admin' });
+
+route('GET', '/api/admin/feedback', async ({ env, token }) => {
+  const { dados } = await rest(env, 'rpc/avaliacoes_negativas', { method: 'POST', token, body: { limite: 50 } });
+  return json(200, { feedback: dados || [] });
 }, { auth: 'admin' });
 
 route('GET', '/api/admin/stats', async ({ env, token }) => {

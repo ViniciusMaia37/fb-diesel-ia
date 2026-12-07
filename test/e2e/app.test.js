@@ -143,6 +143,25 @@ test('fluxo completo: admin, consultor, chat e histórico', { skip: semChave }, 
   assert.equal((await admin(`/api/conversations/${id}`)).status, 404);
   assert.equal((await admin(`/api/conversations/${id}`, { method: 'DELETE' })).status, 404);
 
+  // avaliação 👍/👎: só na resposta da IA da própria conversa; o 👎 aparece no painel do admin
+  const [pergunta, resposta] = hist.data.messages;
+  assert.equal(resposta.feedback, null);
+  assert.equal((await cons(`/api/messages/${pergunta.id}/feedback`, { method: 'PUT', body: { voto: 1 } })).status, 404);
+  assert.equal((await admin(`/api/messages/${resposta.id}/feedback`, { method: 'PUT', body: { voto: 1 } })).status, 404);
+  assert.equal((await cons(`/api/messages/${resposta.id}/feedback`, { method: 'PUT', body: { voto: 2 } })).status, 400);
+  assert.equal((await cons(`/api/messages/${resposta.id}/feedback`, { method: 'PUT', body: { voto: 1 } })).status, 200);
+  const voto = await cons(`/api/messages/${resposta.id}/feedback`, { method: 'PUT', body: { voto: -1, comentario: 'Faltou a vigência' } });
+  assert.equal(voto.status, 200);
+  assert.deepEqual((await cons(`/api/conversations/${id}`)).data.messages[1].feedback, { voto: -1, comentario: 'Faltou a vigência' });
+  assert.equal((await cons('/api/admin/feedback')).status, 403);
+  const negativas = await admin('/api/admin/feedback');
+  const minha = negativas.data.feedback.find((f) => f.comentario === 'Faltou a vigência');
+  assert.ok(minha, 'o 👎 do consultor aparece no painel');
+  assert.match(minha.pergunta, /ICMS/);
+  assert.equal(minha.usuario, 'Consultor Teste');
+  assert.equal((await cons(`/api/messages/${resposta.id}/feedback`, { method: 'DELETE' })).status, 200);
+  assert.equal((await cons(`/api/conversations/${id}`)).data.messages[1].feedback, null);
+
   // consultor não cria documento
   assert.equal((await cons('/api/admin/documents', { method: 'POST', body: { title: 'x', content: 'y' } })).status, 403);
 
@@ -161,6 +180,8 @@ test('fluxo completo: admin, consultor, chat e histórico', { skip: semChave }, 
   const stats = await admin('/api/admin/stats');
   assert.equal(stats.status, 200);
   assert.ok(stats.data.documents >= 10);
+  assert.equal(typeof stats.data.likes, 'number');
+  assert.equal(typeof stats.data.dislikes, 'number');
 
   // desativar consultor corta o acesso na hora; reativar devolve
   const uid = created.data.user.id;

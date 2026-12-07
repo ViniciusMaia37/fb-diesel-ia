@@ -1,5 +1,6 @@
 // FB Consult · Perito Legislação FB — frontend (HTML/CSS/JS puro)
 import { renderMarkdown, escapeHtml } from './markdown.js';
+import { extrairCerteza, textoParaCopiar } from './resposta.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -410,7 +411,7 @@ async function openConversation(id) {
     chat.innerHTML = '';
     for (const m of messages) {
       if (m.role === 'user') appendUserMessage(m.content);
-      else appendAssistantMessage(m.content, m.sources);
+      else appendAssistantMessage(m.content, m.sources, { messageId: m.id, feedback: m.feedback });
     }
     scrollToBottom(true);
   } catch (err) {
@@ -441,7 +442,7 @@ $('#chat').addEventListener('click', (ev) => {
   if (cite) {
     const row = cite.closest('.msg__body')?.querySelector(`.source-row[data-n="${cite.dataset.n}"]`);
     if (row) {
-      row.closest('details').open = true; // as fontes ficam recolhidas: abre antes de destacar
+      abrirFontes(cite.closest('.msg')); // as fontes ficam recolhidas: abre antes de destacar
       row.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       row.classList.add('is-flash');
       setTimeout(() => row.classList.remove('is-flash'), 1400);
@@ -449,6 +450,39 @@ $('#chat').addEventListener('click', (ev) => {
   }
   const docBtn = ev.target.closest('[data-open-doc]');
   if (docBtn) openDocumentFromChat(Number(docBtn.dataset.openDoc));
+  const acao = ev.target.closest('[data-acao]');
+  if (!acao) return;
+  const msgEl = acao.closest('.msg');
+  const dados = respostas.get(msgEl);
+  switch (acao.dataset.acao) {
+    case 'fontes':
+      abrirFontes(msgEl, $('.msg-sources', msgEl).hidden);
+      break;
+    case 'copiar':
+      navigator.clipboard
+        .writeText(textoParaCopiar(dados?.text || '', dados?.sources || []))
+        .then(() => toast('Resposta copiada, com as fontes no final.'))
+        .catch(() => toast('Não foi possível copiar. Selecione o texto e copie manualmente.', true));
+      break;
+    case 'like':
+      enviarVoto(msgEl, dados?.feedback?.voto === 1 ? 0 : 1);
+      break;
+    case 'dislike':
+      if (dados?.feedback?.voto === -1) return enviarVoto(msgEl, 0);
+      $('.msg-feedback', msgEl).hidden = false;
+      $('.msg-feedback textarea', msgEl).focus();
+      break;
+    case 'cancelar-voto':
+      $('.msg-feedback', msgEl).hidden = true;
+      break;
+  }
+});
+
+$('#chat').addEventListener('submit', (ev) => {
+  const form = ev.target.closest('.msg-feedback');
+  if (!form) return;
+  ev.preventDefault();
+  enviarVoto(form.closest('.msg'), -1, form.comentario.value.trim() || undefined);
 });
 
 function scrollToBottom(force = false) {
@@ -466,43 +500,114 @@ function appendUserMessage(text) {
   return el;
 }
 
-function sourcesHtml(sources) {
-  if (!sources?.length) return '';
-  return `
-    <details class="msg-sources">
-      <summary class="msg-sources__toggle">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h9l3 3v13H6z"/><path d="M9 11h6M9 15h6"/></svg>
-        Fontes <span class="msg-sources__count">${sources.length}</span>
-        <svg class="msg-sources__chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 10 4 4 4-4"/></svg>
-      </summary>
-      ${sources.map((s) => `
-        <div class="source-row" data-n="${s.n}">
-          <span class="source-row__n">${s.n}</span>
-          <div class="source-row__txt">
-            <strong>${escapeHtml(s.title)}</strong>
-            <span class="source-row__meta"> · ${escapeHtml(s.heading)}</span>
-            <br><span class="badge ${isInternal(s.category) ? 'badge--fb' : 'badge--lei'}">${escapeHtml(s.category)}</span>
-            ${s.verifiedAt ? `<span class="source-row__meta"> verificado em ${fmtDate(s.verifiedAt)}</span>` : ''}
-          </div>
-          <div class="source-row__actions">
-            <button type="button" data-open-doc="${s.docId}">Ver documento</button>
-            ${s.url && !isInternal(s.category) ? `<a href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">Fonte oficial ↗</a>` : ''}
-          </div>
-        </div>`).join('')}
-    </details>`;
+// Dados de cada resposta (texto, fontes, id) para copiar e avaliar
+const respostas = new WeakMap();
+
+const ICONES = {
+  fontes: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h9l3 3v13H6z"/><path d="M9 11h6M9 15h6"/></svg>',
+  seta: '<svg class="msg-sources__chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 10 4 4 4-4"/></svg>',
+  copiar: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>',
+  like: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11v9H4v-9z"/><path d="M7 11l4-7a2 2 0 0 1 3 2l-1 4h5a2 2 0 0 1 2 2.3l-1.2 6A2 2 0 0 1 16.8 20H7"/></svg>',
+  dislike: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 13V4h3v9z"/><path d="M17 13l-4 7a2 2 0 0 1-3-2l1-4H6a2 2 0 0 1-2-2.3l1.2-6A2 2 0 0 1 7.2 4H17"/></svg>',
+};
+
+function fontesHtml(sources) {
+  return sources.map((s) => `
+    <div class="source-row" data-n="${s.n}">
+      <span class="source-row__n">${s.n}</span>
+      <div class="source-row__txt">
+        <strong>${escapeHtml(s.title)}</strong>
+        <span class="source-row__meta"> · ${escapeHtml(s.heading)}</span>
+        <br><span class="badge ${isInternal(s.category) ? 'badge--fb' : 'badge--lei'}">${escapeHtml(s.category)}</span>
+        ${s.verifiedAt ? `<span class="source-row__meta"> verificado em ${fmtDate(s.verifiedAt)}</span>` : ''}
+      </div>
+      <div class="source-row__actions">
+        <button type="button" data-open-doc="${s.docId}">Ver documento</button>
+        ${s.url && !isInternal(s.category) ? `<a href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">Fonte oficial ↗</a>` : ''}
+      </div>
+    </div>`).join('');
 }
 
-function appendAssistantMessage(text, sources, { pending = false } = {}) {
+// Rodapé da resposta: certeza, fontes (recolhidas), copiar e avaliação
+function rodapeHtml({ certeza, sources, messageId, feedback }) {
+  const voto = feedback?.voto || 0;
+  return `
+    <div class="msg-bar">
+      ${certeza ? `<span class="certeza ${certeza.classe}" title="Grau de certeza informado pela IA">${certeza.rotulo}</span>` : ''}
+      ${sources.length ? `<button type="button" class="msg-sources__toggle" data-acao="fontes" aria-expanded="false">${ICONES.fontes} Fontes <span class="msg-sources__count">${sources.length}</span>${ICONES.seta}</button>` : ''}
+      <span class="msg-bar__espaco"></span>
+      <button type="button" class="msg-acao" data-acao="copiar" title="Copiar resposta (sem os números de citação, com as fontes)" aria-label="Copiar resposta">${ICONES.copiar}<span>Copiar</span></button>
+      ${messageId ? `
+        <button type="button" class="msg-acao msg-acao--voto ${voto === 1 ? 'is-on' : ''}" data-acao="like" title="Resposta útil" aria-label="Resposta útil" aria-pressed="${voto === 1}">${ICONES.like}</button>
+        <button type="button" class="msg-acao msg-acao--voto ${voto === -1 ? 'is-on is-neg' : ''}" data-acao="dislike" title="Resposta com problema" aria-label="Resposta com problema" aria-pressed="${voto === -1}">${ICONES.dislike}</button>` : ''}
+    </div>
+    <div class="msg-sources" hidden>${fontesHtml(sources)}</div>
+    <form class="msg-feedback" hidden>
+      <label class="field"><span>O que estava errado? <span class="tip" tabindex="0" role="note" data-tip="Opcional. O comentário vai para o administrador revisar a base de conhecimento.">opcional</span></span>
+        <textarea name="comentario" maxlength="1000" rows="2" placeholder="Ex.: o valor está desatualizado, faltou citar a exceção…"></textarea>
+      </label>
+      <div class="msg-feedback__acoes">
+        <button type="button" class="btn btn-secondary btn-sm" data-acao="cancelar-voto">Cancelar</button>
+        <button type="submit" class="btn btn-primary btn-sm">Enviar avaliação</button>
+      </div>
+    </form>`;
+}
+
+// Monta (ou remonta) o corpo da resposta: texto sem a linha de certeza + rodapé
+function pintarResposta(el, { text, sources = [], messageId = null, feedback = null }) {
+  const { texto, certeza } = extrairCerteza(text);
+  respostas.set(el, { text, sources, messageId, feedback });
+  $('.md', el).innerHTML = renderMarkdown(texto);
+  $('.msg__sources', el).innerHTML = rodapeHtml({ certeza, sources, messageId, feedback });
+}
+
+function appendAssistantMessage(text, sources, { pending = false, messageId = null, feedback = null } = {}) {
   const el = document.createElement('div');
   el.className = 'msg msg--assistant';
   el.innerHTML = `
     <div class="msg__avatar" aria-hidden="true">FB</div>
     <div class="msg__body">
-      <div class="md">${pending ? '<span class="typing"><i></i><i></i><i></i></span>' : renderMarkdown(text)}</div>
-      <div class="msg__sources">${pending ? '' : sourcesHtml(sources)}</div>
+      <div class="md">${pending ? '<span class="typing"><i></i><i></i><i></i></span>' : ''}</div>
+      <div class="msg__sources"></div>
     </div>`;
+  if (!pending) pintarResposta(el, { text, sources, messageId, feedback });
   $('#chat').append(el);
   return el;
+}
+
+function abrirFontes(msgEl, abrir = true) {
+  const lista = $('.msg-sources', msgEl);
+  const botao = $('[data-acao="fontes"]', msgEl);
+  if (!lista || !botao) return;
+  lista.hidden = !abrir;
+  botao.setAttribute('aria-expanded', String(abrir));
+  botao.classList.toggle('is-open', abrir);
+}
+
+async function enviarVoto(msgEl, voto, comentario) {
+  const dados = respostas.get(msgEl);
+  if (!dados?.messageId) return;
+  try {
+    if (voto === 0) {
+      await api(`/api/messages/${dados.messageId}/feedback`, { method: 'DELETE' });
+      dados.feedback = null;
+    } else {
+      const r = await api(`/api/messages/${dados.messageId}/feedback`, { method: 'PUT', body: { voto, comentario } });
+      dados.feedback = r.feedback;
+    }
+    const like = $('[data-acao="like"]', msgEl);
+    const dislike = $('[data-acao="dislike"]', msgEl);
+    like.classList.toggle('is-on', voto === 1);
+    like.setAttribute('aria-pressed', String(voto === 1));
+    dislike.classList.toggle('is-on', voto === -1);
+    dislike.classList.toggle('is-neg', voto === -1);
+    dislike.setAttribute('aria-pressed', String(voto === -1));
+    $('.msg-feedback', msgEl).hidden = true;
+    if (voto === 1) toast('Obrigado! Avaliação registrada.');
+    if (voto === -1) toast('Obrigado! O administrador vai revisar essa resposta.');
+  } catch (err) {
+    toast(err.message, true);
+  }
 }
 
 const input = $('#composer-input');
@@ -553,13 +658,13 @@ async function sendMessage(text) {
 
 async function streamAnswer(convId, text, msgEl) {
   const mdEl = $('.md', msgEl);
-  const srcEl = $('.msg__sources', msgEl);
   let answer = '';
   let sources = [];
+  let messageId = null;
   let frame = 0;
   const paint = () => {
     frame = 0;
-    mdEl.innerHTML = renderMarkdown(answer);
+    mdEl.innerHTML = renderMarkdown(extrairCerteza(answer).texto);
     scrollToBottom();
   };
 
@@ -603,6 +708,7 @@ async function streamAnswer(convId, text, msgEl) {
       } else if (ev === 'done') {
         if (Array.isArray(data.sources)) sources = data.sources; // só as fontes citadas na resposta
         if (typeof data.text === 'string') answer = data.text; // versão final limpa pelo servidor
+        messageId = data.messageId || null;
         const conv = state.conversations.find((c) => c.id === convId);
         if (conv && data.conversation) {
           Object.assign(conv, data.conversation);
@@ -614,8 +720,7 @@ async function streamAnswer(convId, text, msgEl) {
     }
   }
   if (frame) cancelAnimationFrame(frame);
-  paint();
-  srcEl.innerHTML = sourcesHtml(sources);
+  pintarResposta(msgEl, { text: answer, sources, messageId });
   scrollToBottom();
 }
 
@@ -713,14 +818,40 @@ async function loadAdmin() {
   $('#admin-stats').innerHTML = '<div class="stat"><span>Carregando…</span><strong>…</strong></div>';
   if (!adminUsers.length) $('#users-table').innerHTML = carregando;
   if (!adminDocs.length) $('#docs-table').innerHTML = carregando;
-  const [stats] = await Promise.all([api('/api/admin/stats'), loadUsers(), loadAdminDocs()]);
+  const [stats] = await Promise.all([api('/api/admin/stats'), loadUsers(), loadAdminDocs(), loadFeedback()]);
   $('#admin-stats').innerHTML = [
     ['Usuários ativos', stats.users],
     ['Conversas', stats.conversations],
     ['Perguntas (30 dias)', stats.questionsLast30],
     ['Perguntas (total)', stats.questions],
     ['Documentos na base', stats.documents],
+    ['Avaliações 👍', stats.likes ?? 0],
+    ['Avaliações 👎', stats.dislikes ?? 0],
   ].map(([label, n]) => `<div class="stat"><span>${label}</span><strong>${n.toLocaleString('pt-BR')}</strong></div>`).join('');
+}
+
+// Avaliações negativas: pergunta, comentário do consultor e a resposta dada
+async function loadFeedback() {
+  const lista = $('#feedback-list');
+  lista.innerHTML = '<p class="muted">Carregando…</p>';
+  const { feedback } = await api('/api/admin/feedback');
+  const contador = $('#fb-count');
+  contador.textContent = feedback.length;
+  contador.hidden = !feedback.length;
+  if (!feedback.length) {
+    lista.innerHTML = '<p class="muted">Nenhuma resposta marcada com 👎 até agora.</p>';
+    return;
+  }
+  lista.innerHTML = feedback.map((f) => `
+    <article class="fb-item">
+      <div class="fb-item__topo"><span>${escapeHtml(f.usuario || 'Usuário removido')}</span><span>${fmtDate(f.criado_em, true)}</span></div>
+      <p class="fb-item__pergunta">${escapeHtml(f.pergunta || '(pergunta não encontrada)')}</p>
+      ${f.comentario ? `<p class="fb-item__comentario">${escapeHtml(f.comentario)}</p>` : '<p class="muted">Sem comentário.</p>'}
+      <details>
+        <summary>Ver a resposta da IA${(f.fontes || []).length ? ` · ${f.fontes.length} fonte(s): ${escapeHtml(f.fontes.map((s) => s.title).join('; '))}` : ''}</summary>
+        <div class="fb-item__resposta">${escapeHtml(f.resposta || '')}</div>
+      </details>
+    </article>`).join('');
 }
 
 $$('.tab').forEach((t) =>
@@ -728,6 +859,7 @@ $$('.tab').forEach((t) =>
     $$('.tab').forEach((x) => x.classList.toggle('is-active', x === t));
     $('#tab-users').hidden = t.dataset.tab !== 'users';
     $('#tab-documents').hidden = t.dataset.tab !== 'documents';
+    $('#tab-feedback').hidden = t.dataset.tab !== 'feedback';
   })
 );
 

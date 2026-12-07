@@ -602,6 +602,7 @@ async function streamAnswer(convId, text, msgEl) {
         paint();
       } else if (ev === 'done') {
         if (Array.isArray(data.sources)) sources = data.sources; // só as fontes citadas na resposta
+        if (typeof data.text === 'string') answer = data.text; // versão final limpa pelo servidor
         const conv = state.conversations.find((c) => c.id === convId);
         if (conv && data.conversation) {
           Object.assign(conv, data.conversation);

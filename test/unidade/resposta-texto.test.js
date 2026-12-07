@@ -1,7 +1,7 @@
 // Ajustes no texto e nas fontes das respostas da IA (bugs encontrados no teste do site)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pedacoComoTexto, dataBR, hojeBR, fontesCitadas, resumirTrecho } from '../../src/ai.js';
+import { pedacoComoTexto, dataBR, hojeBR, fontesCitadas, resumirTrecho, limparResposta } from '../../src/ai.js';
 import { renderMarkdown } from '../../public/js/markdown.js';
 
 test('pedaço numérico do Workers AI recupera o espaço perdido ("julgada em2023")', () => {
@@ -36,4 +36,10 @@ test('resumo do trecho (IA desligada) não corta linha de tabela no meio', () =>
   assert.ok(r.length < linhas.length);
   assert.match(r, /\|\n\n…$/);
   assert.equal(resumirTrecho('curto'), 'curto');
+});
+
+test('remove comentários entre colchetes e mantém citações e links', () => {
+  assert.equal(limparResposta('Bom dia! Como posso ajudar hoje? [Nenhum trecho necessário]'), 'Bom dia! Como posso ajudar hoje?');
+  assert.equal(limparResposta('Valor R$ 1,17 [1][3].'), 'Valor R$ 1,17 [1][3].');
+  assert.equal(limparResposta('Veja [o portal](https://www.gov.br) [sem fonte]'), 'Veja [o portal](https://www.gov.br)');
 });

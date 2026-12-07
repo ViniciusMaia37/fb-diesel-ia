@@ -1,7 +1,7 @@
 // FB Consult · Perito Legislação FB — API no Cloudflare Workers (Supabase + Workers AI)
 import * as auth from './auth.js';
 import { buildIndex, search } from './knowledge.js';
-import { aiEnabled, generateAnswer, offlineAnswer, fontesCitadas } from './ai.js';
+import { aiEnabled, generateAnswer, offlineAnswer, fontesCitadas, limparResposta } from './ai.js';
 import { ErroHttp } from './comum/erros.js';
 import { authApi, rest, lerJwt, ErroSupabase } from './supabase.js';
 
@@ -360,6 +360,8 @@ route('POST', '/api/conversations/:id/messages', async ({ env, ctx, request, tok
       }
 
       // Guarda e mostra só as fontes que a resposta citou ([1], [2]...): sem citação, sem fonte
+      const bruta = answer;
+      answer = limparResposta(answer) || bruta; // tira comentários entre colchetes ("[Nenhum trecho...]")
       const citadas = fontesCitadas(answer, sources);
       const { dados: salva } = await rest(env, 'messages', {
         method: 'POST',
@@ -373,7 +375,13 @@ route('POST', '/api/conversations/:id/messages', async ({ env, ctx, request, tok
         body: { updated_at: agora() },
         retornar: true,
       });
-      await send('done', { messageId: salva?.[0]?.id, conversation: atualizada?.[0], sources: citadas });
+      await send('done', {
+        messageId: salva?.[0]?.id,
+        conversation: atualizada?.[0],
+        sources: citadas,
+        // texto final limpo, só quando mudou: a tela troca o que mostrou durante o streaming
+        ...(answer !== bruta ? { text: answer } : {}),
+      });
     } catch (err) {
       console.error('[chat] erro:', err?.message || err);
       await send('error', { message: 'Não foi possível gerar a resposta agora. Tente novamente em instantes.' }).catch(() => {});

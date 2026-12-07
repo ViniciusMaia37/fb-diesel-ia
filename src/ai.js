@@ -17,6 +17,8 @@ Regras:
 - Em casos concretos de crédito tributário, regime especial ou risco trabalhista, recomende validar com o contador ou o jurídico do cliente.
 - Seja conciso: no máximo cerca de 300 palavras, com listas curtas quando ajudar.
 - Cite apenas os trechos que você realmente usou. Se nenhum trecho servir (pergunta fora do tema), não cite nenhum.
+- Colchetes servem SOMENTE para o número do trecho, como [1]. Nunca escreva comentários entre colchetes, como "[Nenhum trecho necessário]" ou "[sem fonte]".
+- Saudação, agradecimento ou conversa sem pergunta (por exemplo "bom dia", "obrigado", "tudo bem?"): responda em uma ou duas frases cordiais e ofereça ajuda com a legislação do transporte. Nesse caso não cite trechos, não informe "Verificado em" e não escreva "Grau de certeza".
 - Trechos de categoria "Método FB" ou "interno" são prática da consultoria, não lei: nunca os apresente como norma oficial.
 
 Quando a pergunta for um caso concreto de operação (CIOT, piso mínimo de frete, vale-pedágio, subcontratação):
@@ -164,4 +166,15 @@ export function offlineAnswer(chunks, reason) {
 export function fontesCitadas(texto, fontes) {
   const usados = new Set([...String(texto).matchAll(/\[(\d{1,2})\]/g)].map((m) => Number(m[1])));
   return fontes.filter((f) => usados.has(f.n));
+}
+
+/**
+ * Remove comentários que o modelo às vezes escreve entre colchetes ("[Nenhum trecho necessário]").
+ * Mantém as citações numéricas ([1], [2][3]) e os links em Markdown ([texto](url)).
+ */
+export function limparResposta(texto) {
+  return String(texto)
+    .replace(/[ \t]*\[(?!\d{1,2}\])([^\[\]\n]*\p{L}[^\[\]\n]*)\](?!\()/gu, '')
+    .replace(/[ \t]+$/gm, '')
+    .trim();
 }

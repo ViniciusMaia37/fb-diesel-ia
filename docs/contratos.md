@@ -91,6 +91,6 @@ Todas as consultas rodam **com o token do usuário** (`usuario.accessToken`), en
 | `buscarTrechos(env, pergunta, { limite = 6 } = {})` | `Promise<Trecho[]>` | ordenados por `relevancia` decrescente; no máximo `limite` |
 | `gerarResposta(env, historico, trechos, aoReceberTexto)` | `Promise<{ texto: string, origem: 'ia' \| 'trechos' }>` | chama `aoReceberTexto(pedaco)` a cada pedaço. `origem: 'trechos'` quando a IA está desligada ou sem cota (plano B) |
 
-Na versão real (etapa 4a), a tabela `document_chunks` também deve ter chave estrangeira para `documents` com `ON DELETE CASCADE`, e `buscar_trechos` deve ignorar documentos excluídos. Assim, um documento apagado nunca reaparece nas respostas, mesmo que `removerDocumento` não seja chamado.
+Na versão real (etapa 4a), a tabela `pl_document_chunks` também deve ter chave estrangeira para `pl_documents` com `ON DELETE CASCADE`, e `pl_buscar_trechos` deve ignorar documentos excluídos. Assim, um documento apagado nunca reaparece nas respostas, mesmo que `removerDocumento` não seja chamado. Todo objeto do banco tem o prefixo `pl_`, porque o projeto Supabase é compartilhado com outros apps da FB.
 
 `historico` é `MensagemHistorico[]` e termina com a pergunta atual. As citações `[1]`, `[2]` na resposta referem-se à posição do trecho em `trechos` (começando em 1).

@@ -14,7 +14,7 @@ Chatbot com IA (**Perito Legislação FB**, antes "Assistente Diesel") para os c
 **Conteúdo jurídico:** todo documento novo em `knowledge/` traz `fonte`, `url` oficial e `verificado_em`. O que não foi confirmado em fonte primária fica marcado com "*Atenção: confirmar…*".
 
 - **Hospedagem:** Cloudflare Workers (plano gratuito). As telas ficam em `public/` (HTML/CSS/JS puros) e a API em `src/worker.js`.
-- **Banco e login:** Supabase (Postgres com RLS + Supabase Auth). A migração do D1 para o Supabase está em andamento. Veja `docs/PLANEJAMENTO.md`.
+- **Banco e login:** Supabase (Postgres com RLS + Supabase Auth). O projeto Supabase é **compartilhado** com outros apps da FB: tudo deste app tem o prefixo `pl_`, e nunca se usa *ban* nem exclusão no Auth. O Worker usa só o token do usuário (RLS). A gestão de usuários fica na Edge Function `supabase/functions/pl-admin-usuarios`, a única com a chave secreta. Veja `docs/PLANEJAMENTO.md`.
 - **IA:** Workers AI (cota diária gratuita). Sem cota, o chat responde com os trechos da base.
 - **Custo zero:** nunca proponha nem ative recursos pagos (Workers Paid, Supabase Pro, add-ons).
 
@@ -52,8 +52,8 @@ Documentos de referência: `docs/PLANEJAMENTO.md` (etapas), `docs/arquitetura.md
 npm ci                           # instalar dependências
 npm test                         # todos os testes (contratos + ponta a ponta local)
 npm run test:unidade             # só testes rápidos, sem servidor
-npm run setup:local              # banco D1 local de teste (até a etapa 5)
-npx wrangler dev --env test      # site local sem IA, em http://localhost:8787
+npm run dev:test                 # site local sem IA, em http://localhost:8787 (Supabase dev, valores em .dev.vars)
+npm run kb:sync                  # envia knowledge/ para o Supabase (pede e-mail e senha de um admin do app)
 ```
 
 ### Scripts de instalação (npm 11.20 ou mais novo)
@@ -81,7 +81,8 @@ Faça commit da mudança no `package.json` junto com a atualização do wrangler
 
 - **Nunca** coloque chaves, senhas reais ou tokens no código, em testes, em issues ou em PRs.
 - Segredos locais ficam em `.dev.vars` (fora do Git). Use `.dev.vars.example` como modelo, sem valores.
-- A *service role* do Supabase só existe no Worker. **Nunca** no navegador nem em `public/`.
+- A *service role* (chave secreta) do Supabase só existe na Edge Function `pl-admin-usuarios`, injetada pelo próprio Supabase. **Nunca** no Worker, em `.dev.vars`, nas máquinas da equipe, no navegador ou em `public/`.
+- **Banco compartilhado:** toda tabela, função, índice e gatilho novo tem o prefixo `pl_`. Gatilhos em `auth.users` só agem para usuários deste app (`app_metadata.pl_app = 'perito'`).
 - `knowledge/interno/` (Método FB) é conteúdo proprietário e fica fora do Git. Não cole trechos dele em issues ou PRs; o repositório é público.
 - Em `test/` use só senhas e dados fictícios.
 

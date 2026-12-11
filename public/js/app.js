@@ -942,7 +942,11 @@ function openUserForm(user) {
           method: 'POST',
           body: { name: fd.get('name'), email: fd.get('email'), role: fd.get('role'), password: fd.get('password') || undefined },
         });
-        showTempPassword('Usuário criado', res.user, res.temporaryPassword);
+        if (res.temporaryPassword) showTempPassword('Usuário criado', res.user, res.temporaryPassword);
+        else {
+          modal.close();
+          toast(`${res.user.name} já tem login em outro app da FB e entra com a senha que já usa.`);
+        }
       }
       loadAdmin();
     },
@@ -960,7 +964,7 @@ $('#users-table').addEventListener('click', async (ev) => {
     if (action === 'reset') {
       const ok = await confirmDialog({
         title: 'Redefinir senha',
-        message: `Uma nova senha provisória será gerada para ${user.name}. As sessões abertas desse usuário serão encerradas.`,
+        message: `Uma nova senha provisória será gerada para ${user.name}. O login é compartilhado com os outros apps da FB, então a senha muda neles também.`,
         confirmLabel: 'Gerar nova senha',
       });
       if (!ok) return;
@@ -972,7 +976,7 @@ $('#users-table').addEventListener('click', async (ev) => {
     } else if (action === 'delete') {
       const ok = await confirmDialog({
         title: 'Excluir usuário',
-        message: `${user.name} e todo o histórico de conversas dele serão apagados. Essa ação não pode ser desfeita. Se quiser só bloquear o acesso, use "Desativar".`,
+        message: `${user.name} perde o acesso ao Perito e todo o histórico de conversas dele é apagado. O login dele nos outros apps da FB continua. Essa ação não pode ser desfeita. Se quiser só bloquear o acesso, use "Desativar".`,
         confirmLabel: 'Excluir',
         danger: true,
       });

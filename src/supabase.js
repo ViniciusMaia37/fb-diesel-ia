@@ -1,6 +1,7 @@
 // Cliente mínimo do Supabase (Auth + REST) com fetch, sem dependências.
 // - Chamadas do usuário: chave publicável + token do próprio usuário (o RLS do banco protege os dados).
-// - Chamadas de administração: chave secreta (service role), que só existe no Worker.
+// - Este código NÃO usa a chave secreta. A gestão de usuários fica na Edge Function pl-admin-usuarios
+//   (supabase/functions), a única com a chave secreta, guardada só no Supabase.
 
 import { ErroHttp } from './comum/erros.js';
 
@@ -11,14 +12,7 @@ function base(env) {
   return env.SUPABASE_URL.replace(/\/+$/, '');
 }
 
-function headers(env, { token, admin } = {}) {
-  if (admin) {
-    if (!env.SUPABASE_SERVICE_ROLE_KEY) throw new ErroHttp(500, 'Chave secreta do Supabase não configurada.');
-    // Funciona com a chave nova (sb_secret_...) e com a service_role antiga.
-    const h = { apikey: env.SUPABASE_SERVICE_ROLE_KEY };
-    if (env.SUPABASE_SERVICE_ROLE_KEY.startsWith('eyJ')) h.Authorization = `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`;
-    return h;
-  }
+function headers(env, { token } = {}) {
   const h = { apikey: env.SUPABASE_ANON_KEY };
   if (token) h.Authorization = `Bearer ${token}`;
   return h;
@@ -49,10 +43,10 @@ async function chamar(url, init) {
 }
 
 /** Supabase Auth (GoTrue): /auth/v1/... */
-export async function authApi(env, caminho, { method = 'GET', body, token, admin } = {}) {
+export async function authApi(env, caminho, { method = 'GET', body, token } = {}) {
   const { corpo } = await chamar(`${base(env)}/auth/v1${caminho}`, {
     method,
-    headers: { ...headers(env, { token, admin }), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { ...headers(env, { token }), ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
   return corpo;
@@ -62,7 +56,7 @@ export async function authApi(env, caminho, { method = 'GET', body, token, admin
  * PostgREST: /rest/v1/<tabela>?filtros
  * Devolve { dados, total } (total só quando contar = true).
  */
-export async function rest(env, caminho, { method = 'GET', body, token, admin, retornar = false, contar = false, upsert = false } = {}) {
+export async function rest(env, caminho, { method = 'GET', body, token, retornar = false, contar = false, upsert = false } = {}) {
   const prefer = [];
   if (upsert) prefer.push('resolution=merge-duplicates'); // POST vira "insere ou atualiza"
   if (retornar) prefer.push('return=representation');
@@ -70,7 +64,7 @@ export async function rest(env, caminho, { method = 'GET', body, token, admin, r
   const { corpo, res } = await chamar(`${base(env)}/rest/v1/${caminho}`, {
     method,
     headers: {
-      ...headers(env, { token, admin }),
+      ...headers(env, { token }),
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       ...(prefer.length ? { Prefer: prefer.join(',') } : {}),
     },

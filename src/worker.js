@@ -66,7 +66,7 @@ function idUsuario(valor) {
 // Refeito quando muda a quantidade de documentos ou a data da última alteração
 let kbCache = { version: null, index: null };
 async function getIndex(env, token) {
-  const { dados, total } = await rest(env, 'documents?deleted=is.false&select=updated_at&order=updated_at.desc&limit=1', {
+  const { dados, total } = await rest(env, 'pl_documents?deleted=is.false&select=updated_at&order=updated_at.desc&limit=1', {
     token,
     contar: true,
   });
@@ -74,7 +74,7 @@ async function getIndex(env, token) {
   if (kbCache.version !== version || !kbCache.index) {
     const { dados: docs } = await rest(
       env,
-      'documents?deleted=is.false&select=id,title,category,source,url,verified_at,content',
+      'pl_documents?deleted=is.false&select=id,title,category,source,url,verified_at,content',
       { token }
     );
     kbCache = { version, index: buildIndex(docs || []) };
@@ -147,7 +147,7 @@ async function sessaoDaRequisicao(env, request) {
   if (!UUID_RE.test(String(sub))) return null;
   let perfil;
   try {
-    perfil = (await rest(env, `profiles?id=eq.${sub}&select=*`, { token })).dados?.[0];
+    perfil = (await rest(env, `pl_profiles?id=eq.${sub}&select=*`, { token })).dados?.[0];
   } catch (err) {
     if (err instanceof ErroSupabase && (err.status === 401 || err.status === 403)) return null;
     throw err;
@@ -202,19 +202,14 @@ route('POST', '/api/auth/login', async ({ env, request, secure }) => {
   const t = await entrarComSenha(env, email, password);
   if (!t) throw new HttpError(401, 'E-mail ou senha incorretos.');
 
-  const perfil = (await rest(env, `profiles?id=eq.${t.user.id}&select=*`, { token: t.access_token })).dados?.[0];
+  const perfil = (await rest(env, `pl_profiles?id=eq.${t.user.id}&select=*`, { token: t.access_token })).dados?.[0];
   if (!perfil || !perfil.ativo) {
     await authApi(env, '/logout', { method: 'POST', token: t.access_token }).catch(() => {});
     throw new HttpError(403, 'Usuário desativado. Fale com o administrador.');
   }
-  const { dados } = await rest(env, `profiles?id=eq.${perfil.id}`, {
-    method: 'PATCH',
-    admin: true,
-    body: { ultimo_acesso_em: agora() },
-    retornar: true,
-  });
+  await rest(env, 'rpc/pl_registrar_acesso', { method: 'POST', token: t.access_token, body: {} }).catch(() => {});
   const sessao = { a: t.access_token, r: t.refresh_token, s: Date.now() };
-  return json(200, { user: publicUser(dados?.[0] || perfil) }, { 'Set-Cookie': cookieSessao(sessao, env, secure) });
+  return json(200, { user: publicUser({ ...perfil, ultimo_acesso_em: agora() }) }, { 'Set-Cookie': cookieSessao(sessao, env, secure) });
 }, { auth: 'none' });
 
 route('POST', '/api/auth/logout', async ({ env, request, secure }) => {
@@ -238,8 +233,10 @@ route('POST', '/api/auth/change-password', async ({ env, request, user, secure }
   if (problem) throw new HttpError(400, problem);
   if (newPassword === atual) throw new HttpError(400, 'A nova senha deve ser diferente da atual.');
 
-  await authApi(env, `/admin/users/${user.id}`, { method: 'PUT', admin: true, body: { password: newPassword } });
-  await rest(env, `profiles?id=eq.${user.id}`, { method: 'PATCH', admin: true, body: { deve_trocar_senha: false } });
+  // A troca é feita com o token do próprio usuário (sem chave secreta). O Auth é compartilhado:
+  // a senha nova vale também nos outros apps da FB.
+  await authApi(env, '/user', { method: 'PUT', token: t.access_token, body: { password: newPassword } });
+  await rest(env, 'rpc/pl_senha_trocada', { method: 'POST', token: t.access_token, body: {} });
   // Encerra as outras sessões e mantém esta, com o token novo
   await authApi(env, '/logout?scope=others', { method: 'POST', token: t.access_token }).catch(() => {});
   const sessao = { a: t.access_token, r: t.refresh_token, s: Date.now() };
@@ -250,7 +247,7 @@ route('POST', '/api/auth/change-password', async ({ env, request, user, secure }
 
 async function ownConversation(env, token, id) {
   const convId = idNumerico(id, 'Conversa não encontrada.');
-  const conv = (await rest(env, `conversations?id=eq.${convId}&select=*`, { token })).dados?.[0];
+  const conv = (await rest(env, `pl_conversations?id=eq.${convId}&select=*`, { token })).dados?.[0];
   if (!conv) throw new HttpError(404, 'Conversa não encontrada.');
   return conv;
 }
@@ -258,7 +255,7 @@ async function ownConversation(env, token, id) {
 route('GET', '/api/conversations', async ({ env, token }) => {
   const { dados } = await rest(
     env,
-    'conversations?select=id,title,created_at,updated_at&order=updated_at.desc,id.desc&limit=500',
+    'pl_conversations?select=id,title,created_at,updated_at&order=updated_at.desc,id.desc&limit=500',
     { token }
   );
   return json(200, { conversations: dados || [] });
@@ -267,7 +264,7 @@ route('GET', '/api/conversations', async ({ env, token }) => {
 route('POST', '/api/conversations', async ({ env, request, token }) => {
   const body = await readJson(request);
   const title = str(body.title, 120) || 'Nova conversa';
-  const { dados } = await rest(env, 'conversations', { method: 'POST', token, body: { title }, retornar: true });
+  const { dados } = await rest(env, 'pl_conversations', { method: 'POST', token, body: { title }, retornar: true });
   return json(201, { conversation: dados[0] });
 });
 
@@ -275,7 +272,7 @@ route('GET', '/api/conversations/:id', async ({ env, token, params }) => {
   const conv = await ownConversation(env, token, params.id);
   const { dados } = await rest(
     env,
-    `messages?conversation_id=eq.${conv.id}&select=id,role,content,sources,created_at,feedback(voto,comentario)&order=id.asc`,
+    `pl_messages?conversation_id=eq.${conv.id}&select=id,role,content,sources,created_at,feedback:pl_feedback(voto,comentario)&order=id.asc`,
     { token }
   );
   const messages = (dados || []).map(({ feedback, ...m }) => ({
@@ -296,7 +293,7 @@ route('PUT', '/api/messages/:id/feedback', async ({ env, request, token, params 
   const comentario = str(body.comentario, 1000) || null;
   try {
     // O RLS só aceita respostas da IA nas conversas do próprio usuário
-    await rest(env, 'feedback?on_conflict=message_id,user_id', {
+    await rest(env, 'pl_feedback?on_conflict=message_id,user_id', {
       method: 'POST',
       token,
       upsert: true,
@@ -313,7 +310,7 @@ route('PUT', '/api/messages/:id/feedback', async ({ env, request, token, params 
 
 route('DELETE', '/api/messages/:id/feedback', async ({ env, token, params }) => {
   const id = idNumerico(params.id, 'Resposta não encontrada.');
-  await rest(env, `feedback?message_id=eq.${id}`, { method: 'DELETE', token });
+  await rest(env, `pl_feedback?message_id=eq.${id}`, { method: 'DELETE', token });
   return json(200, { ok: true });
 });
 
@@ -321,13 +318,13 @@ route('PATCH', '/api/conversations/:id', async ({ env, request, token, params })
   const conv = await ownConversation(env, token, params.id);
   const title = str((await readJson(request)).title, 120);
   if (!title) throw new HttpError(400, 'Informe um título.');
-  await rest(env, `conversations?id=eq.${conv.id}`, { method: 'PATCH', token, body: { title } });
+  await rest(env, `pl_conversations?id=eq.${conv.id}`, { method: 'PATCH', token, body: { title } });
   return json(200, { ok: true });
 });
 
 route('DELETE', '/api/conversations/:id', async ({ env, token, params }) => {
   const conv = await ownConversation(env, token, params.id);
-  await rest(env, `conversations?id=eq.${conv.id}`, { method: 'DELETE', token }); // mensagens saem em cascata
+  await rest(env, `pl_conversations?id=eq.${conv.id}`, { method: 'DELETE', token }); // mensagens saem em cascata
   return json(200, { ok: true });
 });
 
@@ -338,12 +335,12 @@ route('POST', '/api/conversations/:id/messages', async ({ env, ctx, request, tok
   if (!content) throw new HttpError(400, 'Escreva uma pergunta.');
 
   const previous =
-    (await rest(env, `messages?conversation_id=eq.${conv.id}&select=role,content&order=id.asc`, { token })).dados || [];
+    (await rest(env, `pl_messages?conversation_id=eq.${conv.id}&select=role,content&order=id.asc`, { token })).dados || [];
 
-  await rest(env, 'messages', { method: 'POST', token, body: { conversation_id: conv.id, role: 'user', content } });
+  await rest(env, 'pl_messages', { method: 'POST', token, body: { conversation_id: conv.id, role: 'user', content } });
   if (!previous.length && conv.title === 'Nova conversa') {
     const title = content.length > 60 ? content.slice(0, 57).trimEnd() + '…' : content;
-    await rest(env, `conversations?id=eq.${conv.id}`, { method: 'PATCH', token, body: { title } });
+    await rest(env, `pl_conversations?id=eq.${conv.id}`, { method: 'PATCH', token, body: { title } });
   }
 
   // Busca pela pergunta atual; se vier pouco, soma a pergunta anterior (perguntas de continuação)
@@ -398,13 +395,13 @@ route('POST', '/api/conversations/:id/messages', async ({ env, ctx, request, tok
       const bruta = answer;
       answer = limparResposta(answer) || bruta; // tira comentários entre colchetes ("[Nenhum trecho...]")
       const citadas = fontesCitadas(answer, sources);
-      const { dados: salva } = await rest(env, 'messages', {
+      const { dados: salva } = await rest(env, 'pl_messages', {
         method: 'POST',
         token,
         body: { conversation_id: conv.id, role: 'assistant', content: answer, sources: citadas },
         retornar: true,
       });
-      const { dados: atualizada } = await rest(env, `conversations?id=eq.${conv.id}&select=id,title,updated_at`, {
+      const { dados: atualizada } = await rest(env, `pl_conversations?id=eq.${conv.id}&select=id,title,updated_at`, {
         method: 'PATCH',
         token,
         body: { updated_at: agora() },
@@ -440,7 +437,7 @@ route('POST', '/api/conversations/:id/messages', async ({ env, ctx, request, tok
 route('GET', '/api/documents', async ({ env, token }) => {
   const { dados } = await rest(
     env,
-    'documents?deleted=is.false&select=id,slug,title,category,source,url,verified_at,origin,updated_at&order=category.asc,title.asc',
+    'pl_documents?deleted=is.false&select=id,slug,title,category,source,url,verified_at,origin,updated_at&order=category.asc,title.asc',
     { token }
   );
   return json(200, { documents: dados || [] });
@@ -448,127 +445,69 @@ route('GET', '/api/documents', async ({ env, token }) => {
 
 route('GET', '/api/documents/:id', async ({ env, token, params }) => {
   const id = idNumerico(params.id, 'Documento não encontrado.');
-  const document = (await rest(env, `documents?id=eq.${id}&deleted=is.false&select=*`, { token })).dados?.[0];
+  const document = (await rest(env, `pl_documents?id=eq.${id}&deleted=is.false&select=*`, { token })).dados?.[0];
   if (!document) throw new HttpError(404, 'Documento não encontrado.');
   return json(200, { document });
 });
 
-// --- Administração: usuários (Supabase Auth com a chave secreta, só no Worker) ---
+// --- Administração: usuários (Edge Function pl-admin-usuarios; a chave secreta fica só no Supabase) ---
 
-async function perfil(env, id) {
-  return (await rest(env, `profiles?id=eq.${id}&select=*`, { admin: true })).dados?.[0] || null;
-}
-
-async function activeAdminsExcept(env, id) {
-  const { total } = await rest(env, `profiles?papel=eq.admin&ativo=is.true&id=neq.${id}&select=id`, {
-    admin: true,
-    contar: true,
+/** Chama a Edge Function com o token do admin logado. Ela confere o papel e faz o resto. */
+async function gestaoUsuarios(env, token, corpo) {
+  const url = `${env.SUPABASE_URL.replace(/\/+$/, '')}/functions/v1/pl-admin-usuarios`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { apikey: env.SUPABASE_ANON_KEY, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(corpo),
   });
-  return total ?? 0;
+  const dados = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const status = [400, 401, 403, 404, 409].includes(res.status) ? res.status : 502;
+    throw new HttpError(status, dados.erro || 'Não foi possível concluir a gestão de usuários.');
+  }
+  return dados;
 }
 
-route('GET', '/api/admin/users', async ({ env }) => {
-  const { dados } = await rest(env, 'profiles?select=*&order=nome.asc', { admin: true });
-  return json(200, { users: (dados || []).map(publicUser) });
+route('GET', '/api/admin/users', async ({ env, token }) => {
+  const { usuarios } = await gestaoUsuarios(env, token, { acao: 'listar' });
+  return json(200, { users: (usuarios || []).map(publicUser) });
 }, { auth: 'admin' });
 
-route('POST', '/api/admin/users', async ({ env, request }) => {
+route('POST', '/api/admin/users', async ({ env, token, request }) => {
   const body = await readJson(request);
-  const email = str(body.email ?? body.username, 200).toLowerCase();
-  const name = str(body.name, 120);
-  const role = body.role === 'admin' ? 'admin' : 'consultor';
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Informe um e-mail válido.');
-  if (!name) throw new HttpError(400, 'Informe o nome.');
-  const password = body.password ? String(body.password) : auth.generateTempPassword();
-  const problem = auth.validatePassword(password);
-  if (problem) throw new HttpError(400, problem);
-
-  let criado;
-  try {
-    criado = await authApi(env, '/admin/users', {
-      method: 'POST',
-      admin: true,
-      body: {
-        email,
-        password,
-        email_confirm: true,
-        user_metadata: { nome: name },
-        app_metadata: { criado_pelo_admin: true },
-      },
-    });
-  } catch (err) {
-    if (err instanceof ErroSupabase && (err.status === 422 || /already/i.test(err.message))) {
-      throw new HttpError(409, 'Já existe um usuário com esse e-mail.');
-    }
-    throw err;
-  }
-  const id = criado.id || criado.user?.id;
-  const campos = { nome: name, ativo: true, deve_trocar_senha: true, ...(role === 'admin' ? { papel: 'admin' } : {}) };
-  const { dados } = await rest(env, `profiles?id=eq.${id}`, { method: 'PATCH', admin: true, body: campos, retornar: true });
-  // A senha provisória volta uma única vez, para o administrador repassar ao consultor
-  return json(201, { user: publicUser(dados[0]), temporaryPassword: password });
+  const r = await gestaoUsuarios(env, token, {
+    acao: 'criar',
+    email: str(body.email ?? body.username, 200).toLowerCase(),
+    nome: str(body.name, 120),
+    papel: body.role === 'admin' ? 'admin' : 'consultor',
+    senha: body.password ? String(body.password) : undefined,
+  });
+  // A senha provisória volta uma única vez, para o administrador repassar ao consultor.
+  // Quem já usa outro app da FB (Auth compartilhado) entra com a senha que já tem.
+  return json(201, {
+    user: publicUser(r.usuario),
+    temporaryPassword: r.senhaProvisoria || null,
+    existingAccount: !!r.usuarioExistente,
+  });
 }, { auth: 'admin' });
 
-route('PATCH', '/api/admin/users/:id', async ({ env, request, user: me, params }) => {
+route('PATCH', '/api/admin/users/:id', async ({ env, token, request, params }) => {
   const id = idUsuario(params.id);
-  const target = await perfil(env, id);
-  if (!target) throw new HttpError(404, 'Usuário não encontrado.');
   const body = await readJson(request);
-  const campos = {};
-  const result = {};
-
-  if (body.name !== undefined) {
-    const name = str(body.name, 120);
-    if (!name) throw new HttpError(400, 'Informe o nome.');
-    campos.nome = name;
-  }
-  let banir = null;
-  if (body.role !== undefined || body.active !== undefined) {
-    const role = body.role === undefined ? target.papel : body.role === 'admin' ? 'admin' : 'consultor';
-    const active = body.active === undefined ? !!target.ativo : !!body.active;
-    if (id === me.id && (role !== 'admin' || !active)) {
-      throw new HttpError(400, 'Você não pode remover o seu próprio acesso de administrador.');
-    }
-    if (target.papel === 'admin' && target.ativo && (role !== 'admin' || !active) && (await activeAdminsExcept(env, id)) === 0) {
-      throw new HttpError(400, 'É preciso manter pelo menos um administrador ativo.');
-    }
-    campos.papel = role;
-    campos.ativo = active;
-    if (active !== !!target.ativo) banir = !active;
-  }
-  let novaSenha = null;
-  if (body.resetPassword) {
-    novaSenha = body.password ? String(body.password) : auth.generateTempPassword();
-    const problem = auth.validatePassword(novaSenha);
-    if (problem) throw new HttpError(400, problem);
-    campos.deve_trocar_senha = true;
-    result.temporaryPassword = novaSenha;
-  }
-
-  // Desativar bloqueia o login no Supabase (ban); o perfil inativo já corta o acesso na hora
-  const mudancasAuth = {};
-  if (banir !== null) mudancasAuth.ban_duration = banir ? '876000h' : 'none';
-  if (novaSenha) mudancasAuth.password = novaSenha;
-  if (Object.keys(mudancasAuth).length) {
-    await authApi(env, `/admin/users/${id}`, { method: 'PUT', admin: true, body: mudancasAuth });
-  }
-  let atualizado = target;
-  if (Object.keys(campos).length) {
-    atualizado = (await rest(env, `profiles?id=eq.${id}`, { method: 'PATCH', admin: true, body: campos, retornar: true })).dados[0];
-  }
-  return json(200, { user: publicUser(atualizado), ...result });
+  const r = await gestaoUsuarios(env, token, {
+    acao: 'atualizar',
+    id,
+    nome: body.name,
+    papel: body.role,
+    ativo: body.active,
+    redefinirSenha: !!body.resetPassword,
+    senha: body.password ? String(body.password) : undefined,
+  });
+  return json(200, { user: publicUser(r.usuario), ...(r.senhaProvisoria ? { temporaryPassword: r.senhaProvisoria } : {}) });
 }, { auth: 'admin' });
 
-route('DELETE', '/api/admin/users/:id', async ({ env, user: me, params }) => {
-  const id = idUsuario(params.id);
-  if (id === me.id) throw new HttpError(400, 'Você não pode excluir o seu próprio usuário.');
-  const target = await perfil(env, id);
-  if (!target) throw new HttpError(404, 'Usuário não encontrado.');
-  if (target.papel === 'admin' && target.ativo && (await activeAdminsExcept(env, id)) === 0) {
-    throw new HttpError(400, 'É preciso manter pelo menos um administrador ativo.');
-  }
-  // Perfil, conversas e mensagens saem em cascata; documentos ficam sem "updated_by"
-  await authApi(env, `/admin/users/${id}`, { method: 'DELETE', admin: true });
+route('DELETE', '/api/admin/users/:id', async ({ env, token, params }) => {
+  await gestaoUsuarios(env, token, { acao: 'excluir', id: idUsuario(params.id) });
   return json(200, { ok: true });
 }, { auth: 'admin' });
 
@@ -596,7 +535,7 @@ function readDocumentBody(body) {
 route('POST', '/api/admin/documents', async ({ env, request, user, token }) => {
   const d = readDocumentBody(await readJson(request));
   const slug = `admin/${Date.now()}-${d.title.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').slice(0, 60)}`;
-  const { dados } = await rest(env, 'documents', {
+  const { dados } = await rest(env, 'pl_documents', {
     method: 'POST',
     token,
     body: { ...d, slug, origin: 'admin', updated_by: user.id },
@@ -609,7 +548,7 @@ route('PUT', '/api/admin/documents/:id', async ({ env, request, user, token, par
   const id = idNumerico(params.id, 'Documento não encontrado.');
   const d = readDocumentBody(await readJson(request));
   // Ao editar pelo painel, o documento passa a ser "admin" e não é sobrescrito por reimportações
-  const { dados } = await rest(env, `documents?id=eq.${id}&deleted=is.false`, {
+  const { dados } = await rest(env, `pl_documents?id=eq.${id}&deleted=is.false`, {
     method: 'PATCH',
     token,
     body: { ...d, origin: 'admin', updated_at: agora(), updated_by: user.id },
@@ -622,7 +561,7 @@ route('PUT', '/api/admin/documents/:id', async ({ env, request, user, token, par
 route('DELETE', '/api/admin/documents/:id', async ({ env, token, params }) => {
   // Exclusão lógica: some da base, mas o registro fica para não ser reimportado do arquivo
   const id = idNumerico(params.id, 'Documento não encontrado.');
-  const { dados } = await rest(env, `documents?id=eq.${id}&deleted=is.false&select=id`, {
+  const { dados } = await rest(env, `pl_documents?id=eq.${id}&deleted=is.false&select=id`, {
     method: 'PATCH',
     token,
     body: { deleted: true, updated_at: agora() },
@@ -633,12 +572,12 @@ route('DELETE', '/api/admin/documents/:id', async ({ env, token, params }) => {
 }, { auth: 'admin' });
 
 route('GET', '/api/admin/feedback', async ({ env, token }) => {
-  const { dados } = await rest(env, 'rpc/avaliacoes_negativas', { method: 'POST', token, body: { limite: 50 } });
+  const { dados } = await rest(env, 'rpc/pl_avaliacoes_negativas', { method: 'POST', token, body: { limite: 50 } });
   return json(200, { feedback: dados || [] });
 }, { auth: 'admin' });
 
 route('GET', '/api/admin/stats', async ({ env, token }) => {
-  const { dados } = await rest(env, 'rpc/estatisticas', { method: 'POST', token, body: {} });
+  const { dados } = await rest(env, 'rpc/pl_estatisticas', { method: 'POST', token, body: {} });
   return json(200, dados);
 }, { auth: 'admin' });
 

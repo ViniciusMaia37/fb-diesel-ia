@@ -1,14 +1,16 @@
-// Envia os arquivos de knowledge/ para a tabela "documents" do Supabase.
+// Envia os arquivos de knowledge/ para a tabela "pl_documents" do Supabase.
+// Entra com a conta de um administrador do app (o RLS só deixa admin gravar documentos).
 // Uso: npm run kb:sync             -> adiciona documentos novos e atualiza os que mudaram no arquivo
 // Documentos editados ou excluídos pelo painel admin nunca são sobrescritos.
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { parseMarkdown } from '../src/knowledge.js';
 import { rest } from '../src/supabase.js';
-import { ROOT, envSupabase } from './supabase-env.js';
+import { ROOT, envSupabase, tokenDeAdmin } from './supabase-env.js';
 
 const KNOWLEDGE_DIR = path.join(ROOT, 'knowledge');
 const env = envSupabase();
+const token = await tokenDeAdmin(env);
 
 function listMarkdown(dir) {
   if (!existsSync(dir)) return [];
@@ -20,7 +22,7 @@ function listMarkdown(dir) {
 }
 
 const existentes = new Map(
-  ((await rest(env, 'documents?select=slug,origin,deleted,title,category,source,url,verified_at,content', { admin: true })).dados || []).map(
+  ((await rest(env, 'pl_documents?select=slug,origin,deleted,title,category,source,url,verified_at,content', { token })).dados || []).map(
     (d) => [d.slug, d]
   )
 );
@@ -39,14 +41,14 @@ for (const file of listMarkdown(KNOWLEDGE_DIR).sort()) {
   };
   const atual = existentes.get(slug);
   if (!atual) {
-    await rest(env, 'documents', { method: 'POST', admin: true, body: { ...doc, slug, origin: 'arquivo' } });
+    await rest(env, 'pl_documents', { method: 'POST', token, body: { ...doc, slug, origin: 'arquivo' } });
     novos++;
   } else if (atual.origin !== 'arquivo' || atual.deleted) {
     protegidos++;
   } else if (Object.keys(doc).some((k) => (atual[k] ?? null) !== (doc[k] ?? null))) {
-    await rest(env, `documents?slug=eq.${encodeURIComponent(slug)}&origin=eq.arquivo`, {
+    await rest(env, `pl_documents?slug=eq.${encodeURIComponent(slug)}&origin=eq.arquivo`, {
       method: 'PATCH',
-      admin: true,
+      token,
       body: { ...doc, updated_at: new Date().toISOString() },
     });
     atualizados++;

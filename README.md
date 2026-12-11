@@ -31,32 +31,44 @@ Pré-requisitos: [Node.js](https://nodejs.org) 22.13 ou superior, uma conta grat
 ```bash
 npm install
 
-# 1. Tabelas e RLS no Supabase: aplique supabase/migrations/ (painel SQL ou "supabase db push")
+# 1. Tabelas (prefixo pl_) e RLS no Supabase: aplique supabase/migrations/ ("supabase db push")
 
-# 2. Chave secreta do Supabase (Project Settings -> API Keys -> Secret keys)
-#    copie .dev.vars.example para .dev.vars e preencha SUPABASE_SERVICE_ROLE_KEY
+# 2. Gestão de usuários: Edge Function com a chave secreta (injetada pelo próprio Supabase)
+npx supabase functions deploy pl-admin-usuarios --no-verify-jwt
 
-# 3. Login no Cloudflare (abre o navegador para você autorizar)
+# 3. Login no Cloudflare (abre o navegador) e publicação. O Worker NÃO recebe a chave secreta.
 npx wrangler login
-
-# 4. Publicar e enviar a chave secreta ao Worker
 npm run deploy
-npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
 
-# 5. Base de conhecimento e primeiro administrador
+# 4. Primeiro administrador: veja "Primeiro administrador" abaixo
+
+# 5. Base de conhecimento (pede o e-mail e a senha de um administrador do app)
 npm run kb:sync
-npm run admin:create -- pessoa@fbconsult.com.br "Nome da Pessoa"   # mostra a senha provisória
 ```
+
+### Primeiro administrador
+
+O Auth do Supabase é compartilhado com os outros apps da FB. A pessoa já precisa ter login no Auth, seja de outro app, seja criado em **Authentication → Users → Add user**. Para torná-la admin do Perito, rode no **SQL Editor** do projeto:
+
+```sql
+insert into public.pl_profiles (id, email, nome, papel, ativo, deve_trocar_senha)
+select id, email, 'Nome da Pessoa', 'admin', true, false
+  from auth.users where email = 'pessoa@fbconsult.com.br'
+on conflict (id) do update set papel = 'admin', ativo = true;
+```
+
+O mesmo comando recupera o acesso de um administrador desativado.
 
 Abra o link mostrado pelo deploy (`https://fb-diesel-ia.<sua-conta>.workers.dev`), entre com o e-mail e a senha provisória e troque a senha. Depois, vá em **Administração → Novo usuário** para cadastrar os consultores.
 
-> No Supabase, desligue **Authentication → Sign In / Providers → Allow new users to sign up**. Mesmo ligado, uma conta aberta por fora do site nasce inativa e não entra.
+> Só entra no Perito quem tem perfil em `pl_profiles`, criado pelo painel. Logins de outros apps da FB e contas abertas por fora não ganham perfil e não entram.
 
 ### Atualizações
 
 - **Código ou telas:** `npm run deploy`
 - **Base de conhecimento (arquivos em `knowledge/`):** `npm run kb:sync`. Documentos editados pelo painel admin nunca são sobrescritos.
-- **Recuperar o acesso de administrador:** `npm run admin:create -- pessoa@fbconsult.com.br`
+- **Gestão de usuários (Edge Function):** `npx supabase functions deploy pl-admin-usuarios --no-verify-jwt`
+- **Recuperar o acesso de administrador:** o SQL de "Primeiro administrador"
 
 ### Endereço próprio (opcional)
 
@@ -98,18 +110,19 @@ O modelo é definido em `AI_MODEL` no `wrangler.jsonc` (padrão: Llama 3.3 70B).
 ## Desenvolvimento local
 
 ```bash
-npm run dev:test        # site em http://localhost:8787, sem IA, ligado ao Supabase (chave em .dev.vars)
-npm test                # testes rápidos + ponta a ponta (este só roda com a chave em .dev.vars)
+npm run dev:test        # site em http://localhost:8787, sem IA, ligado ao Supabase dev (valores em .dev.vars)
+npm test                # testes rápidos + ponta a ponta (este só roda com E2E_ADMIN_EMAIL/E2E_ADMIN_SENHA em .dev.vars)
 ```
 
-`npx wrangler dev` (sem `--env test`) usa a IA real e exige o login no Cloudflare. O teste de ponta a ponta cria usuários e um documento de teste no Supabase e apaga tudo no final.
+`npx wrangler dev` (sem `--env test`) usa a IA real e exige o login no Cloudflare. O teste de ponta a ponta entra com um admin de teste do projeto **dev**, cria um consultor e um documento de teste pelo próprio site e os remove no final.
 
 ## Segurança
 
 - Senhas no **Supabase Auth**. Senhas provisórias aparecem uma única vez; a troca é obrigatória no primeiro acesso.
 - Sessão em cookie `HttpOnly` + `Secure` + `SameSite=Strict`, com renovação automática do token e limite de 12 horas.
-- **RLS em todas as tabelas:** o Worker consulta o banco com o token do próprio usuário. A chave secreta só existe no Worker (secret do Cloudflare) e em `.dev.vars`, nunca no navegador nem no Git.
-- Desativar um usuário corta o acesso na hora e bloqueia o login no Supabase.
+- **RLS em todas as tabelas:** o Worker consulta o banco com o token do próprio usuário. A chave secreta só existe na Edge Function `pl-admin-usuarios`, dentro do Supabase. Não fica no Worker, nas máquinas da equipe nem no Git.
+- **Auth compartilhado com os outros apps da FB:** tudo do Perito tem o prefixo `pl_`, e o gatilho em `auth.users` só cria perfil para quem foi criado por este app.
+- Desativar um usuário corta o acesso ao Perito na hora (perfil inativo, conferido pelo Worker e pelo RLS). Não há *ban* no Auth, então a pessoa continua entrando nos outros apps da FB. Excluir apaga o perfil e o histórico daqui, mas o login dela continua existindo.
 - HTTPS automático pelo Cloudflare e cabeçalhos de segurança (CSP, HSTS, X-Frame-Options) em `public/_headers`.
 
 **Backup:** o plano gratuito do Supabase não tem backup automático acessível; exporte pelo painel (Database → Backups) ou com `pg_dump`.

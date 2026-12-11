@@ -9,7 +9,6 @@
     "dev:test": "wrangler dev --env test",
     "deploy": "wrangler deploy",
     "kb:sync": "node scripts/kb-sync.js",
-    "admin:create": "node scripts/create-admin.js",
     "test": "npm run test:unidade && npm run test:e2e",
     "test:unidade": "node --test \"test/unidade/*.test.js\" \"test/contratos/*.test.js\"",
     "test:e2e": "node --test \"test/e2e/*.test.js\""

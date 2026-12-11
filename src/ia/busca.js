@@ -3,20 +3,22 @@
 // que combina a busca por significado (vetor) com a busca por palavras (texto em português).
 import { gerarEmbeddings } from './indexacao.js';
 import { buscarNoBanco } from './armazenamento.js';
+import { ErroHttp } from '../comum/erros.js';
 
 /**
  * @returns {Promise<Array<{documentoId, documentoTitulo, secao, categoria, fonte, url, verificadoEm, texto, relevancia}>>}
  */
-export async function buscarTrechosNoBanco(env, pergunta, { limite = 6 } = {}) {
+export async function buscarTrechosNoBanco(env, pergunta, { limite = 6, token } = {}) {
   const texto = String(pergunta || '').trim();
   if (!texto) return [];
+  if (!token) throw new ErroHttp(401, 'Faça login para continuar.');
   let embedding = null;
   try {
     [embedding] = await gerarEmbeddings(env, [texto]);
   } catch (erro) {
     console.warn('[IA] usando busca por texto após falha no embedding:', erro?.message ?? erro);
   }
-  const linhas = await buscarNoBanco(env, embedding, texto, limite);
+  const linhas = await buscarNoBanco(env, token, embedding, texto, limite);
   return linhas.map((l) => ({
     documentoId: l.documento_id,
     documentoTitulo: l.documento_titulo,

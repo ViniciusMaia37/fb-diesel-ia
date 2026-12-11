@@ -27,11 +27,13 @@ function aiFalsa() {
   };
 }
 
-// Supabase falso: registra os pedidos HTTP feitos pelo supabase-js
+// Supabase falso: registra os pedidos HTTP (Edge Function e REST)
 function supabaseFalso(resposta = { status: 200, corpo: 2 }) {
   const pedidos = [];
   globalThis.fetch = async (url, opcoes = {}) => {
-    pedidos.push({ url: String(url), metodo: opcoes.method || 'GET', corpo: opcoes.body ? JSON.parse(opcoes.body) : null });
+    pedidos.push({
+      url: String(url), metodo: opcoes.method || 'GET', corpo: opcoes.body ? JSON.parse(opcoes.body) : null, cabecalhos: opcoes.headers,
+    });
     return new Response(resposta.status === 204 ? null : JSON.stringify(resposta.corpo), {
       status: resposta.status,
       headers: { 'Content-Type': 'application/json' },
@@ -42,9 +44,12 @@ function supabaseFalso(resposta = { status: 200, corpo: 2 }) {
 
 const ENV_BANCO = () => ({
   SUPABASE_URL: 'https://teste.supabase.co',
-  SUPABASE_SERVICE_ROLE_KEY: 'chave-de-servico-falsa',
+  SUPABASE_ANON_KEY: 'chave-publicavel-falsa',
   AI: aiFalsa(),
 });
+
+const TOKEN = 'token-do-admin';
+const COM_TOKEN = { token: TOKEN };
 
 const DOC = {
   id: 42,
@@ -93,29 +98,33 @@ test('gerarEmbeddings chama a Workers AI em lotes de 20 e confere as dimensões'
   await assert.rejects(gerarEmbeddings({ AI: { run: async () => ({ data: [] }) } }, ['a']), /esperava 1/);
 });
 
-test('bancoConfigurado exige URL e service role', () => {
+test('bancoConfigurado exige URL e chave publicável (o Worker não tem a chave secreta)', () => {
   assert.equal(bancoConfigurado({}), false);
   assert.equal(bancoConfigurado({ SUPABASE_URL: 'x' }), false);
-  assert.equal(bancoConfigurado({ SUPABASE_URL: 'x', SUPABASE_SERVICE_ROLE_KEY: 'y' }), true);
+  assert.equal(bancoConfigurado({ SUPABASE_URL: 'x', SUPABASE_SERVICE_ROLE_KEY: 'y' }), false);
+  assert.equal(bancoConfigurado({ SUPABASE_URL: 'x', SUPABASE_ANON_KEY: 'y' }), true);
 });
 
-test('indexarDocumento com banco: gera embeddings e grava pela função pl_substituir_trechos', async () => {
-  const pedidos = supabaseFalso({ status: 200, corpo: 3 });
+test('indexarDocumento com banco: gera embeddings e grava pela Edge Function pl-ia-trechos', async () => {
+  const pedidos = supabaseFalso({ status: 200, corpo: { trechos: 3 } });
   const env = ENV_BANCO();
-  const r = await indexarDocumento(env, DOC);
+  const r = await indexarDocumento(env, DOC, COM_TOKEN);
   assert.deepEqual(r, { trechos: 3 });
 
   assert.equal(env.AI.chamadas.length, 1);
   assert.match(env.AI.chamadas[0].textos[1], /^MDF-e — Quem emite/);
 
   assert.equal(pedidos.length, 1);
-  assert.equal(pedidos[0].url, 'https://teste.supabase.co/rest/v1/rpc/pl_substituir_trechos');
+  assert.equal(pedidos[0].url, 'https://teste.supabase.co/functions/v1/pl-ia-trechos');
   assert.equal(pedidos[0].metodo, 'POST');
-  const { p_documento_id, p_trechos } = pedidos[0].corpo;
-  assert.equal(p_documento_id, 42);
-  assert.equal(p_trechos.length, 3);
+  assert.equal(pedidos[0].cabecalhos.apikey, 'chave-publicavel-falsa');
+  assert.equal(pedidos[0].cabecalhos.Authorization, `Bearer ${TOKEN}`);
+  const { acao, documentoId, trechos } = pedidos[0].corpo;
+  assert.equal(acao, 'substituir');
+  assert.equal(documentoId, 42);
+  assert.equal(trechos.length, 3);
   assert.deepEqual(
-    { ...p_trechos[1], embedding: p_trechos[1].embedding.length },
+    { ...trechos[1], embedding: trechos[1].embedding.length },
     {
       ordem: 1, documento_titulo: 'MDF-e', secao: 'Quem emite', categoria: 'Documentos fiscais',
       fonte: 'Ajuste SINIEF 21/2010', url: 'https://www.confaz.fazenda.gov.br', verificado_em: '2026-12-02',
@@ -124,16 +133,29 @@ test('indexarDocumento com banco: gera embeddings e grava pela função pl_subst
   );
 });
 
-test('indexarDocumento com banco: erro do Supabase vira erro com mensagem clara', async () => {
-  supabaseFalso({ status: 400, corpo: { message: 'violates foreign key constraint', code: '23503' } });
-  await assert.rejects(indexarDocumento(ENV_BANCO(), DOC), /Falha ao gravar os trechos: violates foreign key/);
+test('indexarDocumento com banco: erro da Edge Function vira erro com mensagem clara', async () => {
+  supabaseFalso({ status: 404, corpo: { erro: 'Documento não encontrado.' } });
+  await assert.rejects(indexarDocumento(ENV_BANCO(), DOC, COM_TOKEN), /Falha ao gravar os trechos: Documento não encontrado/);
+});
+
+test('indexarDocumento com banco: sem token responde 401 sem gerar embeddings', async () => {
+  const pedidos = supabaseFalso();
+  const env = ENV_BANCO();
+  await assert.rejects(indexarDocumento(env, DOC), (e) => e.status === 401);
+  assert.equal(pedidos.length, 0);
+  assert.equal(env.AI.chamadas.length, 0);
+});
+
+test('indexarDocumento com banco: quem não é admin recebe o 403 da Edge Function', async () => {
+  supabaseFalso({ status: 403, corpo: { erro: 'Acesso restrito ao administrador.' } });
+  await assert.rejects(indexarDocumento(ENV_BANCO(), DOC, COM_TOKEN), (e) => e.status === 403 && /administrador/.test(e.message));
 });
 
 test('valida título, data e trechos antes de indexar no banco', async () => {
   const pedidos = supabaseFalso();
   const env = ENV_BANCO();
   for (const alteracao of [{ titulo: ' ' }, { verificadoEm: '2026-02-30' }, { conteudo: '## Título sem texto' }]) {
-    await assert.rejects(indexarDocumento(env, { ...DOC, ...alteracao }), (e) => e.status === 400);
+    await assert.rejects(indexarDocumento(env, { ...DOC, ...alteracao }, COM_TOKEN), (e) => e.status === 400);
   }
   assert.equal(pedidos.length, 0);
   assert.equal(env.AI.chamadas.length, 0);
@@ -146,12 +168,14 @@ test('indexarDocumento continua validando id e conteúdo (400) antes de chamar o
   assert.equal(pedidos.length, 0);
 });
 
-test('removerDocumento com banco apaga os trechos do documento', async () => {
-  const pedidos = supabaseFalso({ status: 204, corpo: null });
-  await removerDocumento(ENV_BANCO(), 42);
+test('removerDocumento com banco apaga os trechos pela Edge Function', async () => {
+  const pedidos = supabaseFalso({ status: 200, corpo: { ok: true } });
+  await removerDocumento(ENV_BANCO(), 42, COM_TOKEN);
   assert.equal(pedidos.length, 1);
-  assert.equal(pedidos[0].metodo, 'DELETE');
-  assert.match(pedidos[0].url, /\/rest\/v1\/pl_document_chunks\?documento_id=eq\.42$/);
+  assert.equal(pedidos[0].metodo, 'POST');
+  assert.equal(pedidos[0].url, 'https://teste.supabase.co/functions/v1/pl-ia-trechos');
+  assert.deepEqual(pedidos[0].corpo, { acao: 'remover', documentoId: 42 });
+  assert.equal(pedidos[0].cabecalhos.Authorization, `Bearer ${TOKEN}`);
 });
 
 test('sem binding AI, a remoção limpa a memória mesmo com variáveis do Supabase', async () => {
@@ -165,9 +189,9 @@ test('sem binding AI, a remoção limpa a memória mesmo com variáveis do Supab
 });
 
 test('a indexação no banco mantém os trechos disponíveis em memória', async () => {
-  supabaseFalso({ status: 200, corpo: 3 });
+  supabaseFalso({ status: 200, corpo: { trechos: 3 } });
   const env = ENV_BANCO();
-  await indexarDocumento(env, DOC);
+  await indexarDocumento(env, DOC, COM_TOKEN);
   const ai = env.AI;
   env.AI = undefined;
   assert.ok((await buscarTrechos(env, 'emitente')).some((trecho) => trecho.documentoId === DOC.id));

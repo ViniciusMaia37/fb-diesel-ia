@@ -5,6 +5,7 @@ import { buscarTrechos } from '../../src/ia/index.js';
 import { avaliarEmMemoria, avaliarNoBanco, documentosDaBase, perguntasDeAvaliacao, META } from '../../scripts/avaliar-busca.js';
 
 const fetchOriginal = globalThis.fetch;
+const TOKEN = 'token-do-usuario';
 afterEach(() => {
   globalThis.fetch = fetchOriginal;
 });
@@ -12,7 +13,7 @@ afterEach(() => {
 function envBanco(chamadasAI) {
   return {
     SUPABASE_URL: 'https://teste.supabase.co',
-    SUPABASE_SERVICE_ROLE_KEY: 'chave-de-servico-falsa',
+    SUPABASE_ANON_KEY: 'chave-publicavel-falsa',
     AI: {
       run: async (modelo, entrada) => {
         chamadasAI.push({ modelo, entrada });
@@ -25,7 +26,7 @@ function envBanco(chamadasAI) {
 test('buscarTrechos com banco: embedding da pergunta + função pl_buscar_trechos, no formato Trecho', async () => {
   const pedidos = [];
   globalThis.fetch = async (url, opcoes) => {
-    pedidos.push({ url: String(url), corpo: JSON.parse(opcoes.body) });
+    pedidos.push({ url: String(url), corpo: JSON.parse(opcoes.body), cabecalhos: opcoes.headers });
     return Response.json([
       {
         documento_id: 7, documento_titulo: 'MDF-e', secao: 'Quem emite', categoria: 'Documentos fiscais',
@@ -36,7 +37,7 @@ test('buscarTrechos com banco: embedding da pergunta + função pl_buscar_trecho
     ]);
   };
   const chamadasAI = [];
-  const trechos = await buscarTrechos(envBanco(chamadasAI), '  Quem emite o MDF-e?  ', { limite: 4 });
+  const trechos = await buscarTrechos(envBanco(chamadasAI), '  Quem emite o MDF-e?  ', { limite: 4, token: TOKEN });
 
   assert.equal(chamadasAI.length, 1);
   assert.equal(chamadasAI[0].modelo, '@cf/baai/bge-m3');
@@ -44,6 +45,9 @@ test('buscarTrechos com banco: embedding da pergunta + função pl_buscar_trecho
 
   assert.equal(pedidos.length, 1);
   assert.equal(pedidos[0].url, 'https://teste.supabase.co/rest/v1/rpc/pl_buscar_trechos');
+  // Sem chave secreta: chave publicável + token do usuário (o RLS protege)
+  assert.equal(pedidos[0].cabecalhos.apikey, 'chave-publicavel-falsa');
+  assert.equal(pedidos[0].cabecalhos.Authorization, `Bearer ${TOKEN}`);
   assert.equal(pedidos[0].corpo.p_embedding.length, 1024);
   assert.equal(pedidos[0].corpo.p_texto, 'Quem emite o MDF-e?');
   assert.equal(pedidos[0].corpo.p_limite, 4);
@@ -59,13 +63,25 @@ test('buscarTrechos com banco: embedding da pergunta + função pl_buscar_trecho
 test('buscarTrechos com banco: pergunta vazia não chama a IA nem o banco', async () => {
   globalThis.fetch = async () => assert.fail('não deveria chamar o banco');
   const chamadasAI = [];
-  assert.deepEqual(await buscarTrechos(envBanco(chamadasAI), '   '), []);
+  assert.deepEqual(await buscarTrechos(envBanco(chamadasAI), '   ', { token: TOKEN }), []);
   assert.equal(chamadasAI.length, 0);
+});
+
+test('buscarTrechos com banco: sem token responde 401 sem chamar a IA nem o banco', async () => {
+  globalThis.fetch = async () => assert.fail('não deveria chamar o banco');
+  const chamadasAI = [];
+  await assert.rejects(buscarTrechos(envBanco(chamadasAI), 'CIOT'), (e) => e.status === 401);
+  assert.equal(chamadasAI.length, 0);
+});
+
+test('buscarTrechos com banco: sessão recusada pelo Supabase vira 401', async () => {
+  globalThis.fetch = async () => Response.json({ message: 'JWT expired' }, { status: 401 });
+  await assert.rejects(buscarTrechos(envBanco([]), 'CIOT', { token: TOKEN }), (e) => e.status === 401);
 });
 
 test('buscarTrechos com banco: erro do Supabase vira erro com mensagem clara', async () => {
   globalThis.fetch = async () => Response.json({ message: 'function pl_buscar_trechos does not exist' }, { status: 404 });
-  await assert.rejects(buscarTrechos(envBanco([]), 'CIOT'), /Falha ao buscar os trechos/);
+  await assert.rejects(buscarTrechos(envBanco([]), 'CIOT', { token: TOKEN }), /Falha ao buscar os trechos/);
 });
 
 test('falha na geração do embedding mantém a busca por texto no banco', async () => {
@@ -77,7 +93,7 @@ test('falha na geração do embedding mantém a busca por texto no banco', async
     return Response.json([{ documento_id: 73, documento_titulo: 'CIOT', secao: 'Emissão', texto: 'Regra', relevancia: 0.016 }]);
   };
 
-  const trechos = await buscarTrechos(env, 'CIOT');
+  const trechos = await buscarTrechos(env, 'CIOT', { token: TOKEN });
   assert.equal(trechos[0].documentoId, 73);
 });
 
@@ -88,14 +104,15 @@ test('avaliação no banco exige configuração e usa o slug associado ao id rea
     const pedido = new URL(url);
     if (pedido.pathname.endsWith('/pl_documents')) {
       assert.equal(pedido.searchParams.get('select'), 'id,slug');
-      assert.equal(pedido.searchParams.get('slug'), 'in.(legislacao/ciot)');
+      assert.equal(pedido.searchParams.get('slug'), 'in.("legislacao/ciot")');
       return Response.json([{ id: 73, slug: 'legislacao/ciot' }]);
     }
     assert.match(pedido.pathname, /\/rpc\/pl_buscar_trechos$/);
     return Response.json([{ documento_id: 73, documento_titulo: 'CIOT', texto: 'Regra', relevancia: 0.032 }]);
   };
 
-  const resultado = await avaliarNoBanco(envBanco([]), perguntas);
+  await assert.rejects(avaliarNoBanco(envBanco([]), perguntas), /usuário de teste/);
+  const resultado = await avaliarNoBanco(envBanco([]), perguntas, { token: TOKEN });
   assert.equal(resultado.acertos, 1);
   assert.deepEqual(resultado.resultados[0].encontrados, ['legislacao/ciot']);
 });

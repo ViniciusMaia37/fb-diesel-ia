@@ -88,10 +88,12 @@ Todas as consultas rodam **com o token do usuário** (`usuario.accessToken`), en
 
 | Função | Retorno | Observação |
 |---|---|---|
-| `indexarDocumento(env, documento)` | `Promise<{ trechos: number }>` | divide o `Documento` em trechos, gera embeddings e grava, substituindo os trechos anteriores do mesmo documento. Chamado ao salvar um documento. 400 se faltar `id` ou `conteudo` |
-| `removerDocumento(env, documentoId)` | `Promise<void>` | apaga todos os trechos do documento, que deixa de aparecer em `buscarTrechos`. Chamado logo depois de `documentos.excluir`. Não falha se o documento já não tiver trechos |
-| `reindexarTudo(env, documentos, aoProgredir?)` | `Promise<{ documentos: number, trechos: number, falhas: Array<{ id, titulo, erro }> }>` | comando "reindexar tudo": chama `indexarDocumento` para cada `Documento` completo, um por vez. Um documento com erro não interrompe os outros; ele vai para `falhas` |
-| `buscarTrechos(env, pergunta, { limite = 6 } = {})` | `Promise<Trecho[]>` | ordenados por `relevancia` decrescente; no máximo `limite` |
+| `indexarDocumento(env, documento, { token } = {})` | `Promise<{ trechos: number }>` | divide o `Documento` em trechos, gera embeddings e grava, substituindo os trechos anteriores do mesmo documento. Chamado ao salvar um documento. 400 se faltar `id` ou `conteudo` |
+| `removerDocumento(env, documentoId, { token } = {})` | `Promise<void>` | apaga todos os trechos do documento, que deixa de aparecer em `buscarTrechos`. Chamado logo depois de `documentos.excluir`. Não falha se o documento já não tiver trechos |
+| `reindexarTudo(env, documentos, aoProgredir?, { token } = {})` | `Promise<{ documentos: number, trechos: number, falhas: Array<{ id, titulo, erro }> }>` | comando "reindexar tudo": chama `indexarDocumento` para cada `Documento` completo, um por vez. Um documento com erro não interrompe os outros; ele vai para `falhas` |
+| `buscarTrechos(env, pergunta, { limite = 6, token } = {})` | `Promise<Trecho[]>` | ordenados por `relevancia` decrescente; no máximo `limite` |
+
+`token` é o token de acesso do usuário logado, o mesmo que o Worker usa nas consultas com RLS. O Worker não tem a chave secreta do Supabase: a busca roda com o token do usuário, e indexar ou remover trechos passa pela Edge Function `pl-ia-trechos`, que exige um admin ativo. Com o banco configurado, chamar sem `token` dá 401; sem banco (testes e ambiente local), o `token` é ignorado.
 | `gerarResposta(env, historico, trechos, aoReceberTexto)` | `Promise<{ texto: string, origem: 'ia' \| 'trechos', web?: RespostaWeb }>` | chama `aoReceberTexto(pedaco)` a cada pedaço. `origem: 'trechos'` quando a IA está desligada ou falha antes de responder (plano B). `web` só vem quando a busca na web foi usada |
 
 Na versão real (etapa 4a), a tabela `document_chunks` também deve ter chave estrangeira para `documents` com `ON DELETE CASCADE`, e `buscar_trechos` deve ignorar documentos excluídos. Assim, um documento apagado nunca reaparece nas respostas, mesmo que `removerDocumento` não seja chamado.

@@ -1,6 +1,6 @@
 // Indexação da base de conhecimento (dono: Felipe) — etapa 4b
 // Divide o documento em trechos, gera os embeddings com Workers AI (@cf/baai/bge-m3)
-// e grava em pl_document_chunks pelo Supabase.
+// e grava em pl_document_chunks pela Edge Function pl-ia-trechos (só admin).
 import { splitIntoChunks } from '../knowledge.js';
 import { ErroHttp } from '../comum/erros.js';
 import { substituirTrechos } from './armazenamento.js';
@@ -91,8 +91,8 @@ export async function gerarEmbeddings(env, textos) {
   return vetores;
 }
 
-/** Indexa um documento no banco, substituindo os trechos anteriores. */
-export async function indexarNoBanco(env, documento) {
+/** Indexa um documento no banco, substituindo os trechos anteriores. `token`: do admin logado. */
+export async function indexarNoBanco(env, documento, { token } = {}) {
   if (typeof documento.titulo !== 'string' || !documento.titulo.trim()) {
     throw new ErroHttp(400, 'Documento sem título.');
   }
@@ -103,6 +103,7 @@ export async function indexarNoBanco(env, documento) {
       throw new ErroHttp(400, 'Data de verificação inválida. Use AAAA-MM-DD.');
     }
   }
+  if (!token) throw new ErroHttp(401, 'Faça login para continuar.');
   const trechos = dividirEmTrechos(documento);
   if (!trechos.length) throw new ErroHttp(400, 'Documento sem trechos de texto para indexar.');
   const vetores = await gerarEmbeddings(env, trechos.map((t) => textoParaEmbedding(documento, t)));
@@ -117,6 +118,6 @@ export async function indexarNoBanco(env, documento) {
     texto: t.texto,
     embedding: vetores[i],
   }));
-  await substituirTrechos(env, documento.id, linhas);
+  await substituirTrechos(env, token, documento.id, linhas);
   return { trechos: linhas.length };
 }

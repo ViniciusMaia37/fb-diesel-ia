@@ -4,7 +4,9 @@
 //   node scripts/avaliar-busca.js           busca em memória (BM25), sem rede
 //   node scripts/avaliar-busca.js --banco   busca híbrida no Supabase de desenvolvimento
 //                                           (usa .dev.vars e a Workers AI da sua conta; rode
-//                                           antes a reindexação da base no mesmo banco)
+//                                           antes a reindexação da base no mesmo banco). Entra com
+//                                           o usuário de teste E2E_ADMIN_EMAIL / E2E_ADMIN_SENHA;
+//                                           não usa a chave secreta.
 import { readFileSync, readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,10 +46,10 @@ export function perguntasDeAvaliacao() {
  * Roda as perguntas e confere se o documento esperado está entre os 3 primeiros trechos.
  * @param {(documentoId) => string} slugDoDocumento converte o id devolvido pela busca no slug
  */
-export async function avaliar(env, perguntas, slugDoDocumento) {
+export async function avaliar(env, perguntas, slugDoDocumento, { token } = {}) {
   const resultados = [];
   for (const p of perguntas) {
-    const trechos = await buscarTrechos(env, p.pergunta, { limite: 3 });
+    const trechos = await buscarTrechos(env, p.pergunta, { limite: 3, token });
     const encontrados = trechos.map((t) => slugDoDocumento(t.documentoId));
     resultados.push({ ...p, encontrados, acertou: encontrados.includes(p.esperado) });
   }
@@ -62,13 +64,27 @@ export async function avaliarEmMemoria(perguntas) {
   return avaliar(env, perguntas, (id) => porId.get(String(id)) ?? String(id));
 }
 
-export async function avaliarNoBanco(env, perguntas) {
-  if (!bancoConfigurado(env) || typeof env.AI?.run !== 'function') {
-    throw new Error('Para usar --banco, configure SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY e o binding AI.');
+/** Entra no Supabase Auth com e-mail e senha e devolve o token de acesso. */
+export async function entrar(env, email, senha) {
+  const res = await fetch(`${env.SUPABASE_URL.replace(/\/+$/, '')}/auth/v1/token?grant_type=password`, {
+    method: 'POST',
+    headers: { apikey: env.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password: senha }),
+  });
+  const corpo = await res.json().catch(() => ({}));
+  if (!res.ok || !corpo.access_token) {
+    throw new Error(`Falha ao entrar com ${email}: ${corpo.msg || corpo.error_description || res.status}`);
+  }
+  return corpo.access_token;
+}
+
+export async function avaliarNoBanco(env, perguntas, { token } = {}) {
+  if (!bancoConfigurado(env) || typeof env.AI?.run !== 'function' || !token) {
+    throw new Error('Para usar --banco, configure SUPABASE_URL, SUPABASE_ANON_KEY, o binding AI e um usuário de teste.');
   }
   const slugs = [...new Set(perguntas.map((p) => p.esperado))];
-  const porId = await listarIdsDosDocumentos(env, slugs);
-  return avaliar(env, perguntas, (id) => porId.get(String(id)) ?? String(id));
+  const porId = await listarIdsDosDocumentos(env, token, slugs);
+  return avaliar(env, perguntas, (id) => porId.get(String(id)) ?? String(id), { token });
 }
 
 async function principal() {
@@ -76,12 +92,15 @@ async function principal() {
   let r;
 
   if (process.argv.includes('--banco')) {
-    // .dev.vars (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY) e a Workers AI remota da sua conta
+    // .dev.vars (SUPABASE_URL, SUPABASE_ANON_KEY, E2E_ADMIN_EMAIL, E2E_ADMIN_SENHA) e a Workers AI remota
     const { getPlatformProxy } = await import('wrangler');
     const proxy = await getPlatformProxy();
     try {
       console.log('Modo banco: busca no Supabase configurado em .dev.vars.\n');
-      r = await avaliarNoBanco(proxy.env, perguntas);
+      const { E2E_ADMIN_EMAIL: email, E2E_ADMIN_SENHA: senha } = proxy.env;
+      if (!email || !senha) throw new Error('Preencha E2E_ADMIN_EMAIL e E2E_ADMIN_SENHA em .dev.vars.');
+      const token = await entrar(proxy.env, email, senha);
+      r = await avaliarNoBanco(proxy.env, perguntas, { token });
     } finally {
       await proxy.dispose();
     }

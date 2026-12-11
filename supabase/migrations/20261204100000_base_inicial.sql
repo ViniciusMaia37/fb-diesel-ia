@@ -47,6 +47,15 @@ for each row
 when (new.raw_app_meta_data ->> 'pl_app' = 'perito')
 execute function public.pl_criar_perfil();
 
+-- A API de administração do Auth grava o app_metadata num UPDATE logo depois do INSERT,
+-- então o perfil também nasce quando o pl_app aparece (e só nessa hora).
+create trigger pl_ao_marcar_usuario
+after update of raw_app_meta_data on auth.users
+for each row
+when (new.raw_app_meta_data ->> 'pl_app' = 'perito'
+      and (old.raw_app_meta_data ->> 'pl_app') is distinct from 'perito')
+execute function public.pl_criar_perfil();
+
 -- Usuário logado com perfil ativo neste app
 create function public.pl_ativo()
 returns boolean

@@ -146,11 +146,11 @@ async function criar(corpo) {
     throw err;
   }
   const id = novo.id || novo.user?.id;
-  // O gatilho pl_ao_criar_usuario já criou o perfil; aqui entram nome, papel e a troca obrigatória
-  const [criado] = await perfis(`id=eq.${id}&select=*`, {
-    method: 'PATCH',
-    prefer: 'return=representation',
-    body: { nome, papel, ativo: true, deve_trocar_senha: true },
+  // O gatilho pode já ter criado o perfil; o upsert garante nome, papel e a troca obrigatória
+  const [criado] = await perfis('on_conflict=id&select=*', {
+    method: 'POST',
+    prefer: 'resolution=merge-duplicates,return=representation',
+    body: { id, email, nome, papel, ativo: true, deve_trocar_senha: true },
   });
   return { usuario: criado, senhaProvisoria: senha };
 }

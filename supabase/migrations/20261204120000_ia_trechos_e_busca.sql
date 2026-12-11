@@ -54,7 +54,7 @@ grant select, insert, delete on public.pl_document_chunks to service_role;
 -- p_trechos: [{ ordem, documento_titulo, secao, categoria, fonte, url, verificado_em, texto, embedding }]
 -- (embedding como lista de 1024 números)
 -- ---------------------------------------------------------------------------
-create or replace function public.substituir_trechos(p_documento_id bigint, p_trechos jsonb)
+create or replace function public.pl_substituir_trechos(p_documento_id bigint, p_trechos jsonb)
 returns integer
 language plpgsql
 security invoker
@@ -81,15 +81,15 @@ begin
 end;
 $$;
 
-revoke execute on function public.substituir_trechos(bigint, jsonb) from public, anon, authenticated;
-grant execute on function public.substituir_trechos(bigint, jsonb) to service_role;
+revoke execute on function public.pl_substituir_trechos(bigint, jsonb) from public, anon, authenticated;
+grant execute on function public.pl_substituir_trechos(bigint, jsonb) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- Busca híbrida: combina a busca por significado (vetor) com a busca por palavras
 -- (texto completo em português) usando Reciprocal Rank Fusion (RRF).
 -- Trechos que aparecem bem nas duas listas sobem para o topo.
 -- ---------------------------------------------------------------------------
-create or replace function public.buscar_trechos(
+create or replace function public.pl_buscar_trechos(
   p_embedding extensions.vector(1024),
   p_texto text,
   p_limite integer default 6
@@ -144,5 +144,5 @@ as $$
   limit (select limite from parametros);
 $$;
 
-revoke execute on function public.buscar_trechos(extensions.vector, text, integer) from public, anon;
-grant execute on function public.buscar_trechos(extensions.vector, text, integer) to authenticated, service_role;
+revoke execute on function public.pl_buscar_trechos(extensions.vector, text, integer) from public, anon;
+grant execute on function public.pl_buscar_trechos(extensions.vector, text, integer) to authenticated, service_role;

@@ -22,7 +22,7 @@ function envBanco(chamadasAI) {
   };
 }
 
-test('buscarTrechos com banco: embedding da pergunta + função buscar_trechos, no formato Trecho', async () => {
+test('buscarTrechos com banco: embedding da pergunta + função pl_buscar_trechos, no formato Trecho', async () => {
   const pedidos = [];
   globalThis.fetch = async (url, opcoes) => {
     pedidos.push({ url: String(url), corpo: JSON.parse(opcoes.body) });
@@ -43,7 +43,7 @@ test('buscarTrechos com banco: embedding da pergunta + função buscar_trechos, 
   assert.deepEqual(chamadasAI[0].entrada.text, ['Quem emite o MDF-e?']);
 
   assert.equal(pedidos.length, 1);
-  assert.equal(pedidos[0].url, 'https://teste.supabase.co/rest/v1/rpc/buscar_trechos');
+  assert.equal(pedidos[0].url, 'https://teste.supabase.co/rest/v1/rpc/pl_buscar_trechos');
   assert.equal(pedidos[0].corpo.p_embedding.length, 1024);
   assert.equal(pedidos[0].corpo.p_texto, 'Quem emite o MDF-e?');
   assert.equal(pedidos[0].corpo.p_limite, 4);
@@ -64,7 +64,7 @@ test('buscarTrechos com banco: pergunta vazia não chama a IA nem o banco', asyn
 });
 
 test('buscarTrechos com banco: erro do Supabase vira erro com mensagem clara', async () => {
-  globalThis.fetch = async () => Response.json({ message: 'function buscar_trechos does not exist' }, { status: 404 });
+  globalThis.fetch = async () => Response.json({ message: 'function pl_buscar_trechos does not exist' }, { status: 404 });
   await assert.rejects(buscarTrechos(envBanco([]), 'CIOT'), /Falha ao buscar os trechos/);
 });
 
@@ -72,7 +72,7 @@ test('falha na geração do embedding mantém a busca por texto no banco', async
   const env = envBanco([]);
   env.AI.run = async () => { throw new Error('cota de embeddings esgotada'); };
   globalThis.fetch = async (url, opcoes) => {
-    assert.match(String(url), /\/rpc\/buscar_trechos$/);
+    assert.match(String(url), /\/rpc\/pl_buscar_trechos$/);
     assert.deepEqual(JSON.parse(opcoes.body), { p_embedding: null, p_texto: 'CIOT', p_limite: 6 });
     return Response.json([{ documento_id: 73, documento_titulo: 'CIOT', secao: 'Emissão', texto: 'Regra', relevancia: 0.016 }]);
   };
@@ -91,7 +91,7 @@ test('avaliação no banco exige configuração e usa o slug associado ao id rea
       assert.equal(pedido.searchParams.get('slug'), 'in.(legislacao/ciot)');
       return Response.json([{ id: 73, slug: 'legislacao/ciot' }]);
     }
-    assert.match(pedido.pathname, /\/rpc\/buscar_trechos$/);
+    assert.match(pedido.pathname, /\/rpc\/pl_buscar_trechos$/);
     return Response.json([{ documento_id: 73, documento_titulo: 'CIOT', texto: 'Regra', relevancia: 0.032 }]);
   };
 

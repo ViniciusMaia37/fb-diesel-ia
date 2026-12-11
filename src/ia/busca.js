@@ -1,5 +1,5 @@
 // Busca híbrida no banco (dono: Felipe) — etapa 4c
-// Gera o embedding da pergunta (mesmo modelo da indexação) e chama a função SQL buscar_trechos,
+// Gera o embedding da pergunta (mesmo modelo da indexação) e chama a função SQL pl_buscar_trechos,
 // que combina a busca por significado (vetor) com a busca por palavras (texto em português).
 import { gerarEmbeddings } from './indexacao.js';
 import { buscarNoBanco } from './armazenamento.js';

@@ -33,7 +33,7 @@ function falhou(acao, error) {
  * @returns {Promise<number>} quantidade gravada
  */
 export async function substituirTrechos(env, documentoId, linhas) {
-  const { data, error } = await cliente(env).rpc('substituir_trechos', {
+  const { data, error } = await cliente(env).rpc('pl_substituir_trechos', {
     p_documento_id: documentoId,
     p_trechos: linhas,
   });
@@ -47,9 +47,9 @@ export async function removerTrechos(env, documentoId) {
   if (error) throw falhou('apagar os trechos', error);
 }
 
-/** Busca híbrida (função SQL buscar_trechos). Devolve as linhas ordenadas por relevância. */
+/** Busca híbrida (função SQL pl_buscar_trechos). Devolve as linhas ordenadas por relevância. */
 export async function buscarNoBanco(env, embedding, texto, limite) {
-  const { data, error } = await cliente(env).rpc('buscar_trechos', {
+  const { data, error } = await cliente(env).rpc('pl_buscar_trechos', {
     p_embedding: embedding,
     p_texto: texto,
     p_limite: limite,

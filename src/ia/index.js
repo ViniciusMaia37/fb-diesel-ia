@@ -3,7 +3,7 @@
 // Indexação: com o Supabase configurado (SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY) e a Workers AI,
 // grava os trechos com embeddings em pl_document_chunks (src/ia/indexacao.js, etapa 4b).
 // Sem isso (testes e ambiente local), guarda os trechos em memória, presos ao objeto `env`.
-// Busca: com o banco configurado, busca híbrida (vetor + texto) pela função buscar_trechos (src/ia/busca.js);
+// Busca: com o banco configurado, busca híbrida (vetor + texto) pela função pl_buscar_trechos (src/ia/busca.js);
 // sem banco, busca em memória por BM25.
 // A resposta (etapa 4c) é a versão real: src/ia/resposta.js (Workers AI ou Gemini, com plano B).
 import { splitIntoChunks, buildIndex, search } from '../knowledge.js';

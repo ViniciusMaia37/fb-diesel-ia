@@ -99,7 +99,7 @@ test('bancoConfigurado exige URL e service role', () => {
   assert.equal(bancoConfigurado({ SUPABASE_URL: 'x', SUPABASE_SERVICE_ROLE_KEY: 'y' }), true);
 });
 
-test('indexarDocumento com banco: gera embeddings e grava pela função substituir_trechos', async () => {
+test('indexarDocumento com banco: gera embeddings e grava pela função pl_substituir_trechos', async () => {
   const pedidos = supabaseFalso({ status: 200, corpo: 3 });
   const env = ENV_BANCO();
   const r = await indexarDocumento(env, DOC);
@@ -109,7 +109,7 @@ test('indexarDocumento com banco: gera embeddings e grava pela função substitu
   assert.match(env.AI.chamadas[0].textos[1], /^MDF-e — Quem emite/);
 
   assert.equal(pedidos.length, 1);
-  assert.equal(pedidos[0].url, 'https://teste.supabase.co/rest/v1/rpc/substituir_trechos');
+  assert.equal(pedidos[0].url, 'https://teste.supabase.co/rest/v1/rpc/pl_substituir_trechos');
   assert.equal(pedidos[0].metodo, 'POST');
   const { p_documento_id, p_trechos } = pedidos[0].corpo;
   assert.equal(p_documento_id, 42);

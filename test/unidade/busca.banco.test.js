@@ -86,7 +86,7 @@ test('avaliação no banco exige configuração e usa o slug associado ao id rea
   await assert.rejects(avaliarNoBanco({}, perguntas), /configure SUPABASE_URL/);
   globalThis.fetch = async (url) => {
     const pedido = new URL(url);
-    if (pedido.pathname.endsWith('/documents')) {
+    if (pedido.pathname.endsWith('/pl_documents')) {
       assert.equal(pedido.searchParams.get('select'), 'id,slug');
       assert.equal(pedido.searchParams.get('slug'), 'in.(legislacao/ciot)');
       return Response.json([{ id: 73, slug: 'legislacao/ciot' }]);

@@ -43,7 +43,7 @@ export async function substituirTrechos(env, documentoId, linhas) {
 
 /** Apaga os trechos do documento. Não falha se ele não tiver trechos. */
 export async function removerTrechos(env, documentoId) {
-  const { error } = await cliente(env).from('document_chunks').delete().eq('documento_id', documentoId);
+  const { error } = await cliente(env).from('pl_document_chunks').delete().eq('documento_id', documentoId);
   if (error) throw falhou('apagar os trechos', error);
 }
 
@@ -60,7 +60,7 @@ export async function buscarNoBanco(env, embedding, texto, limite) {
 
 /** Devolve os ids reais dos documentos esperados na avaliação. */
 export async function listarIdsDosDocumentos(env, slugs) {
-  const { data, error } = await cliente(env).from('documents').select('id,slug').in('slug', slugs);
+  const { data, error } = await cliente(env).from('pl_documents').select('id,slug').in('slug', slugs);
   if (error) throw falhou('ler os ids dos documentos', error);
   return new Map((data || []).map(({ id, slug }) => [String(id), slug]));
 }

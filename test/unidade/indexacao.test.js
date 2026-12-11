@@ -151,7 +151,7 @@ test('removerDocumento com banco apaga os trechos do documento', async () => {
   await removerDocumento(ENV_BANCO(), 42);
   assert.equal(pedidos.length, 1);
   assert.equal(pedidos[0].metodo, 'DELETE');
-  assert.match(pedidos[0].url, /\/rest\/v1\/document_chunks\?documento_id=eq\.42$/);
+  assert.match(pedidos[0].url, /\/rest\/v1\/pl_document_chunks\?documento_id=eq\.42$/);
 });
 
 test('sem binding AI, a remoção limpa a memória mesmo com variáveis do Supabase', async () => {

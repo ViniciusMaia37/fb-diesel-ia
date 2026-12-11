@@ -1,6 +1,6 @@
 // Indexação da base de conhecimento (dono: Felipe) — etapa 4b
 // Divide o documento em trechos, gera os embeddings com Workers AI (@cf/baai/bge-m3)
-// e grava em document_chunks pelo Supabase.
+// e grava em pl_document_chunks pelo Supabase.
 import { splitIntoChunks } from '../knowledge.js';
 import { ErroHttp } from '../comum/erros.js';
 import { substituirTrechos } from './armazenamento.js';

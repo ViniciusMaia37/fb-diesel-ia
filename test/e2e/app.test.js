@@ -112,8 +112,12 @@ test('fluxo completo: admin, consultor, chat e histórico', { skip: semChave }, 
   assert.equal(loginCons.status, 200);
   assert.equal(loginCons.data.user.mustChangePassword, true);
   assert.equal((await cons('/api/conversations')).status, 403);
-  assert.equal((await cons('/api/auth/change-password', { method: 'POST', body: { currentPassword: temp, newPassword: 'curta' } })).status, 400);
-  assert.equal((await cons('/api/auth/change-password', { method: 'POST', body: { currentPassword: temp, newPassword: 'Consultor2026' } })).status, 200);
+  // troca só com a senha nova (a sessão já comprova quem é); repetir a provisória é recusado
+  assert.equal((await cons('/api/auth/change-password', { method: 'POST', body: { newPassword: 'curta' } })).status, 400);
+  assert.equal((await cons('/api/auth/change-password', { method: 'POST', body: { newPassword: temp } })).status, 400);
+  assert.equal((await cons('/api/auth/change-password', { method: 'POST', body: { newPassword: 'Consultor2026' } })).status, 200);
+  // depois do primeiro acesso, trocar sem a senha atual é recusado
+  assert.equal((await cons('/api/auth/change-password', { method: 'POST', body: { newPassword: 'NovaSenha2026' } })).status, 403);
   assert.equal((await cons('/api/conversations')).status, 200);
   assert.equal((await cons('/api/admin/users')).status, 403);
   assert.equal((await cons('/api/admin/stats')).status, 403);

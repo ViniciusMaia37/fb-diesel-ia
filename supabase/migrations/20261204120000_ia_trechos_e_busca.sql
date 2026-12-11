@@ -1,17 +1,18 @@
 -- Etapa 4a (dono: Felipe): trechos da base de conhecimento com embeddings e busca híbrida.
--- Depende da tabela public.documents (etapa 2a, Vinicius), com id bigint.
+-- Depende da tabela public.pl_documents (etapa 2a, Vinicius), com id bigint.
 -- A migração da 2a precisa ter data e hora MENORES que a deste arquivo.
+-- Tabelas com prefixo pl_ porque o projeto Supabase é compartilhado com outros apps da FB.
 
 -- pgvector no schema "extensions" (padrão do Supabase)
 create extension if not exists vector with schema extensions;
 
 -- ---------------------------------------------------------------------------
 -- Trechos indexados. Os dados do documento (título, categoria, fonte...) são
--- copiados aqui na indexação, para a busca não depender das colunas de documents.
+-- copiados aqui na indexação, para a busca não depender das colunas de pl_documents.
 -- ---------------------------------------------------------------------------
-create table public.document_chunks (
+create table public.pl_document_chunks (
   id               bigint generated always as identity primary key,
-  documento_id     bigint not null references public.documents (id) on delete cascade,
+  documento_id     bigint not null references public.pl_documents (id) on delete cascade,
   ordem            integer not null,
   documento_titulo text not null,
   secao            text not null,
@@ -29,24 +30,24 @@ create table public.document_chunks (
   unique (documento_id, ordem)
 );
 
-comment on table public.document_chunks is 'Trechos da base de conhecimento com embeddings (bge-m3, 1024 dimensões). Grava só o servidor.';
+comment on table public.pl_document_chunks is 'Trechos da base de conhecimento com embeddings (bge-m3, 1024 dimensões). Grava só o servidor.';
 
-create index document_chunks_embedding_idx
-  on public.document_chunks using hnsw (embedding extensions.vector_cosine_ops);
-create index document_chunks_busca_idx
-  on public.document_chunks using gin (busca);
+create index pl_document_chunks_embedding_idx
+  on public.pl_document_chunks using hnsw (embedding extensions.vector_cosine_ops);
+create index pl_document_chunks_busca_idx
+  on public.pl_document_chunks using gin (busca);
 
 -- RLS: usuários logados só leem; ninguém grava pela API (o Worker grava com a service role)
-alter table public.document_chunks enable row level security;
+alter table public.pl_document_chunks enable row level security;
 
-create policy "document_chunks: usuários logados leem"
-  on public.document_chunks for select
+create policy "pl_document_chunks: usuários logados leem"
+  on public.pl_document_chunks for select
   to authenticated
   using (true);
 
-revoke all on public.document_chunks from public, anon, authenticated;
-grant select on public.document_chunks to authenticated;
-grant select, insert, delete on public.document_chunks to service_role;
+revoke all on public.pl_document_chunks from public, anon, authenticated;
+grant select on public.pl_document_chunks to authenticated;
+grant select, insert, delete on public.pl_document_chunks to service_role;
 
 -- ---------------------------------------------------------------------------
 -- Substitui todos os trechos de um documento numa única transação.
@@ -64,9 +65,9 @@ declare
 begin
   -- Serializa reindexações simultâneas do mesmo documento até o fim da transação.
   perform pg_catalog.pg_advisory_xact_lock(p_documento_id);
-  delete from public.document_chunks where documento_id = p_documento_id;
+  delete from public.pl_document_chunks where documento_id = p_documento_id;
 
-  insert into public.document_chunks
+  insert into public.pl_document_chunks
     (documento_id, ordem, documento_titulo, secao, categoria, fonte, url, verificado_em, texto, embedding)
   select p_documento_id, t.ordem, t.documento_titulo, t.secao, t.categoria, t.fonte, t.url,
          nullif(btrim(t.verificado_em), '')::date, t.texto, (t.embedding)::text::extensions.vector(1024)
@@ -117,14 +118,14 @@ as $$
   ),
   por_vetor as (
     select c.id, row_number() over (order by c.embedding <=> p_embedding) as posicao
-    from public.document_chunks c
+    from public.pl_document_chunks c
     where p_embedding is not null
     order by c.embedding <=> p_embedding
     limit (select limite * 4 from parametros)
   ),
   por_texto as (
     select c.id, row_number() over (order by ts_rank_cd(c.busca, p.consulta) desc, c.id) as posicao
-    from public.document_chunks c cross join parametros p
+    from public.pl_document_chunks c cross join parametros p
     where c.busca @@ p.consulta
     order by ts_rank_cd(c.busca, p.consulta) desc, c.id
     limit (select limite * 4 from parametros)
@@ -138,7 +139,7 @@ as $$
   select c.documento_id, c.documento_titulo, c.secao, c.categoria, c.fonte, c.url,
          c.verificado_em, c.texto, k.relevancia::double precision
   from combinados k
-  join public.document_chunks c on c.id = k.id
+  join public.pl_document_chunks c on c.id = k.id
   order by k.relevancia desc, c.documento_id, c.ordem
   limit (select limite from parametros);
 $$;

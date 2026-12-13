@@ -1,7 +1,7 @@
 // Testes de ponta a ponta: sobe o Worker localmente (wrangler dev --env test, IA desligada)
 // ligado ao Supabase dev. Não usa a chave secreta: entra com um admin de teste (E2E_ADMIN_EMAIL e
 // E2E_ADMIN_SENHA em .dev.vars) e faz tudo pelo próprio site, inclusive a gestão de usuários
-// (Edge Function pl-admin-usuarios). Sem essas variáveis (por exemplo, no CI), o teste é pulado.
+// (Edge Function pl-admin-usuarios). No CI elas vêm dos secrets do repositório; sem elas, o teste é pulado.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';

@@ -91,3 +91,10 @@ test('sem login não há acesso à tabela nem à busca', async () => {
   await assert.rejects(lerTabela('anon', null), /permission denied/);
   await assert.rejects(buscar('anon', null), /permission denied/);
 });
+
+test('documento excluído pelo painel some da busca, e volta se for restaurado', async () => {
+  await db.query(`update public.pl_documents set deleted = true where slug = 'ciot'`);
+  assert.deepEqual(await buscar('authenticated', ATIVO), []);
+  await db.query(`update public.pl_documents set deleted = false where slug = 'ciot'`);
+  assert.equal((await buscar('authenticated', ATIVO)).length, 1);
+});

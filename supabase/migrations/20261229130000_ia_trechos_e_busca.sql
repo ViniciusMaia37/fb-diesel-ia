@@ -117,10 +117,15 @@ as $$
            -- palavras da pergunta ligadas por OU (a pergunta raramente tem todas as palavras do trecho)
            nullif(replace(plainto_tsquery('portuguese', coalesce(p_texto, ''))::text, '&', '|'), '')::tsquery as consulta
   ),
+  -- O painel só marca o documento como excluído (não apaga a linha), então o cascade não basta
+  excluidos as (
+    select d.id from public.pl_documents d where d.deleted
+  ),
   por_vetor as (
     select c.id, row_number() over (order by c.embedding <=> p_embedding) as posicao
     from public.pl_document_chunks c
     where p_embedding is not null
+      and c.documento_id not in (select id from excluidos)
     order by c.embedding <=> p_embedding
     limit (select limite * 4 from parametros)
   ),
@@ -128,6 +133,7 @@ as $$
     select c.id, row_number() over (order by ts_rank_cd(c.busca, p.consulta) desc, c.id) as posicao
     from public.pl_document_chunks c cross join parametros p
     where c.busca @@ p.consulta
+      and c.documento_id not in (select id from excluidos)
     order by ts_rank_cd(c.busca, p.consulta) desc, c.id
     limit (select limite * 4 from parametros)
   ),

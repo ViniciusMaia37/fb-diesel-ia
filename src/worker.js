@@ -223,24 +223,33 @@ route('GET', '/api/auth/me', async ({ env, user }) => {
   return json(200, { user, ai: { enabled, model: enabled ? env.AI_MODEL : null } });
 }, { auth: 'any' });
 
-route('POST', '/api/auth/change-password', async ({ env, request, user, secure }) => {
+// Troca de senha do primeiro acesso: só a senha nova. A pessoa acabou de entrar com a senha
+// provisória, então a sessão já comprova quem é. Fica restrita a quem ainda deve trocar a senha:
+// como o Auth é compartilhado, uma sessão roubada não pode trocar a senha da FB inteira sem a atual.
+route('POST', '/api/auth/change-password', async ({ env, request, user, token }) => {
+  if (!user.mustChangePassword) throw new HttpError(403, 'A troca de senha aqui é só para o primeiro acesso.');
   const body = await readJson(request);
-  const atual = String(body.currentPassword || '');
-  const t = await entrarComSenha(env, user.email, atual);
-  if (!t) throw new HttpError(400, 'A senha atual está incorreta.');
   const newPassword = String(body.newPassword || '');
   const problem = auth.validatePassword(newPassword);
   if (problem) throw new HttpError(400, problem);
-  if (newPassword === atual) throw new HttpError(400, 'A nova senha deve ser diferente da atual.');
 
   // A troca é feita com o token do próprio usuário (sem chave secreta). O Auth é compartilhado:
   // a senha nova vale também nos outros apps da FB.
-  await authApi(env, '/user', { method: 'PUT', token: t.access_token, body: { password: newPassword } });
-  await rest(env, 'rpc/pl_senha_trocada', { method: 'POST', token: t.access_token, body: {} });
-  // Encerra as outras sessões e mantém esta, com o token novo
-  await authApi(env, '/logout?scope=others', { method: 'POST', token: t.access_token }).catch(() => {});
-  const sessao = { a: t.access_token, r: t.refresh_token, s: Date.now() };
-  return json(200, { ok: true }, { 'Set-Cookie': cookieSessao(sessao, env, secure) });
+  try {
+    await authApi(env, '/user', { method: 'PUT', token, body: { password: newPassword } });
+  } catch (err) {
+    if (err instanceof ErroSupabase && err.corpo?.error_code === 'same_password') {
+      throw new HttpError(400, 'A nova senha deve ser diferente da atual.');
+    }
+    if (err instanceof ErroSupabase && err.status === 422) {
+      throw new HttpError(400, 'A senha não atende às regras de segurança do login. Tente outra.');
+    }
+    throw err;
+  }
+  await rest(env, 'rpc/pl_senha_trocada', { method: 'POST', token, body: {} });
+  // Encerra as outras sessões e mantém esta
+  await authApi(env, '/logout?scope=others', { method: 'POST', token }).catch(() => {});
+  return json(200, { ok: true });
 }, { auth: 'any' });
 
 // --- Conversas (sempre com o token do usuário: o RLS garante que são dele) ---

@@ -62,7 +62,7 @@ function showScreen(name) {
     const f = $('#password-form');
     f.reset();
     $('.form-error', f).hidden = true;
-    setTimeout(() => f.currentPassword.focus(), 0);
+    setTimeout(() => f.newPassword.focus(), 0);
   }
 }
 
@@ -225,7 +225,7 @@ $('#password-form').addEventListener('submit', async (ev) => {
   try {
     await api('/api/auth/change-password', {
       method: 'POST',
-      body: { currentPassword: f.currentPassword.value, newPassword: f.newPassword.value },
+      body: { newPassword: f.newPassword.value },
     });
     toast('Senha alterada.');
     await boot();

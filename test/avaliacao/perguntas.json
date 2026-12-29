@@ -1,0 +1,17 @@
+[
+  { "pergunta": "Quem tem que gerar o CIOT quando a transportadora subcontrata um caminhoneiro autônomo?", "esperado": "legislacao/ciot-2026" },
+  { "pergunta": "Posso pagar o frete abaixo da tabela da ANTT se o motorista concordar?", "esperado": "legislacao/piso-minimo-de-frete" },
+  { "pergunta": "O embarcador pode descontar o pedágio do valor do frete?", "esperado": "legislacao/vale-pedagio-obrigatorio" },
+  { "pergunta": "Quanto tempo o motorista pode dirigir sem parar e qual o descanso mínimo?", "esperado": "legislacao/jornada-motorista-lei-13103" },
+  { "pergunta": "Qual a tolerância de excesso de peso na balança por eixo?", "esperado": "legislacao/transito-pesos-dimensoes-tacografo" },
+  { "pergunta": "Que seguro cobre roubo de carga e quem é obrigado a contratar?", "esperado": "legislacao/seguros-documentos-produtos-perigosos" },
+  { "pergunta": "Qual documento acompanha a viagem e lista as notas e conhecimentos do caminhão?", "esperado": "legislacao/seguros-documentos-produtos-perigosos" },
+  { "pergunta": "Como funciona o crédito de ICMS do diesel para a transportadora depois da monofasia?", "esperado": "legislacao/icms-monofasico-diesel" },
+  { "pergunta": "A transportadora pode tomar crédito de PIS e COFINS sobre o combustível?", "esperado": "legislacao/pis-cofins-diesel" },
+  { "pergunta": "Qual a porcentagem de biodiesel misturada no óleo diesel hoje?", "esperado": "legislacao/mistura-biodiesel" },
+  { "pergunta": "O que preciso para instalar um tanque de abastecimento dentro da garagem da empresa?", "esperado": "legislacao/ponto-abastecimento-tanque-interno" },
+  { "pergunta": "Posso colocar um segundo tanque de combustível no cavalo mecânico?", "esperado": "legislacao/tanque-suplementar-contran" },
+  { "pergunta": "Para que serve o ARLA 32 e o que acontece se o caminhão rodar sem ele?", "esperado": "legislacao/arla32-proconve" },
+  { "pergunta": "Pagar prêmio por economia de combustível ao motorista é permitido pela lei?", "esperado": "legislacao/premiacao-motorista-lei-13103" },
+  { "pergunta": "Que documento uso para transportar mercadoria de pessoa física sem nota fiscal?", "esperado": "legislacao/dc-e-declaracao-de-conteudo" }
+]

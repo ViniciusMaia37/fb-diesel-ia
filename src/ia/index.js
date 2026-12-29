@@ -1,7 +1,7 @@
 // Módulo de IA embarcada (dono: Felipe) — contrato em docs/contratos.md
 //
 // Indexação e busca ainda são VERSÃO PROVISÓRIA (stub), que será substituída nas etapas 4a e 4b por
-//   embeddings @cf/baai/bge-m3 + pgvector (função SQL buscar_trechos).
+//   embeddings @cf/baai/bge-m3 + pgvector (função SQL pl_buscar_trechos).
 // Enquanto isso: guarda os trechos em memória (presos ao objeto `env`) e busca por BM25 (src/knowledge.js).
 // A resposta (etapa 4c) já é a versão real: src/ia/resposta.js (Workers AI ou Gemini, com plano B).
 import { splitIntoChunks, buildIndex, search } from '../knowledge.js';

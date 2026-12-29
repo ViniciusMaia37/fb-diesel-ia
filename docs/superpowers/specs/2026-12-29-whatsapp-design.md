@@ -1,7 +1,7 @@
 # WhatsApp no Perito Legislação FB: desenho
 
 - **Data:** 29/12/2026
-- **Situação:** rascunho para aprovação. Nenhum código foi escrito.
+- **Situação:** aprovado por Vinícius em 29/12/2026. Falta a concordância do Felipe e do instrutor (seção 9). Nenhum código foi escrito.
 - **Decidido por Vinícius:** público, formas de perguntar e abordagem (itens marcados com ✔).
 - **Demais escolhas:** são propostas deste desenho e podem ser corrigidas na revisão.
 
@@ -105,7 +105,7 @@ WhatsApp ─► Uazapi ─► Worker: POST /api/whatsapp/webhook
 | `src/whatsapp/transcricao.js` | Áudio para texto (`@cf/openai/whisper-large-v3-turbo`), em português e com uma lista de siglas do setor como dica |
 | `src/whatsapp/formato.js` | Monta a mensagem final. Reaproveita a regra de `public/js/resposta.js`, que já prepara texto para colar no WhatsApp |
 | `src/whatsapp/index.js` | Webhook e consumidor da fila; liga as partes acima |
-| `supabase/functions/pl-whatsapp` | Ações `identificar`, `buscar`, `gravar` e `marcar_enviada`. Nada além disso |
+| `supabase/functions/pl-whatsapp` | Ações `identificar`, `buscar`, `gravar`, `nova_conversa` e `marcar_enviada`. Nada além disso |
 | Migração `pl_whatsapp` | Tabelas e coluna descritas abaixo |
 
 ### Banco
@@ -153,7 +153,7 @@ Ao que tudo indica, a Uazapi não é a API oficial do WhatsApp. Isso precisa ser
 
 ## 7. Mudanças em partes compartilhadas
 
-- **`src/ia` (Felipe):** hoje `buscarTrechos` exige o token do usuário logado, que não existe no WhatsApp. O módulo precisa expor a geração do embedding da pergunta; a busca em si roda na Edge Function, na mesma função SQL `pl_buscar_trechos`. `gerarResposta` precisa aceitar um pedido de resposta curta. A busca precisa poder excluir uma categoria (Método FB).
+- **`src/ia` (Felipe):** hoje `buscarTrechos` exige o token do usuário logado, que não existe no WhatsApp. O módulo precisa expor a geração do embedding da pergunta; a busca em si roda na Edge Function, na mesma função SQL `pl_buscar_trechos`. `gerarResposta` precisa aceitar um pedido de resposta curta. O Método FB é retirado na Edge Function, sem mudar o `src/ia`.
 - **`docs/contratos.md`:** registrar essas duas mudanças.
 - **`CLAUDE.md` e `docs/arquitetura.md`:** a chave secreta passa a existir em mais Edge Functions, e o Worker passa a ter segredos.
 - **`wrangler.jsonc`:** fila e variáveis novas.

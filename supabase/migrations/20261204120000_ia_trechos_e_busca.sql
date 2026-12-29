@@ -37,13 +37,14 @@ create index pl_document_chunks_embedding_idx
 create index pl_document_chunks_busca_idx
   on public.pl_document_chunks using gin (busca);
 
--- RLS: usuários logados só leem; ninguém grava pela API (o Worker grava com a service role)
+-- RLS: só usuários ativos do Perito leem (o login é compartilhado com outros apps da FB);
+-- ninguém grava pela API (só o servidor, com a service role)
 alter table public.pl_document_chunks enable row level security;
 
-create policy "pl_document_chunks: usuários logados leem"
+create policy "pl trechos: usuários do app leem"
   on public.pl_document_chunks for select
   to authenticated
-  using (true);
+  using ((select public.pl_ativo()));
 
 revoke all on public.pl_document_chunks from public, anon, authenticated;
 grant select on public.pl_document_chunks to authenticated;

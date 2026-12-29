@@ -1,7 +1,10 @@
-# Copie para ".dev.vars" (fora do Git) e preencha com as chaves do projeto Supabase de desenvolvimento.
-# Painel do Supabase: projeto fb-diesel-dev -> Project Settings -> API Keys.
+# Copie para ".dev.vars" (fora do Git). Só valores públicos e contas de TESTE do projeto dev.
+# A chave secreta do Supabase NÃO entra aqui: ela só existe na Edge Function pl-admin-usuarios.
 # NUNCA cole valores reais neste arquivo de exemplo, em issues ou em PRs.
 
 SUPABASE_URL=https://qqxdmgdttsymxuobwqgf.supabase.co
-SUPABASE_ANON_KEY=
-SUPABASE_SERVICE_ROLE_KEY=
+SUPABASE_ANON_KEY=sb_publishable_87ZwxHJyJKmGMZVhUJfZAg_AfTdifXe
+
+# Admin de teste do projeto dev, usado pelo teste de ponta a ponta (npm run test:e2e)
+E2E_ADMIN_EMAIL=
+E2E_ADMIN_SENHA=

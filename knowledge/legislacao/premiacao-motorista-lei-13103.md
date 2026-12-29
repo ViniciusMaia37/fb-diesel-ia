@@ -3,7 +3,7 @@ titulo: Premiação de motoristas por consumo e a Lei do Motorista (Lei 13.103/2
 categoria: Trabalhista
 fonte: Lei nº 13.103/2015; CLT, art. 235-G
 url: https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2015/lei/l13103.htm
-verificado_em: 2026-11-27
+verificado_em: 2026-12-04
 ---
 
 ## O que diz a lei
@@ -18,10 +18,6 @@ Programas de **premiação por economia de diesel (média km/l)** são comuns e,
 - o programa **não estimule** excesso de jornada, descumprimento dos tempos de descanso ou condução insegura;
 - as regras estejam **por escrito**, sejam transparentes e conhecidas pelos motoristas;
 - os valores e a natureza da verba (prêmio, art. 457 da CLT) sejam definidos com o **jurídico/contador** do cliente.
-
-## Taxa de retorno do prêmio (Método FB)
-
-Do ponto de vista da gestão, o programa só faz sentido se gerar ganho líquido para a empresa. O Método FB mede a **Taxa de Retorno do Prêmio** (ver documento interno do Método FB).
 
 ## Onde confirmar
 

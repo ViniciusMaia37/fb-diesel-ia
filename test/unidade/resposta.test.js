@@ -1,6 +1,7 @@
 // Testes da resposta da IA (src/ia/resposta.js), sem rede: Workers AI e Gemini são simulados
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { generateAnswer } from '../../src/ai.js';
 import { gerarResposta, provedorAtivo, ehFonteOficial, linksDaWeb } from '../../src/ia/resposta.js';
 import { montarInstrucoes, recortarHistorico } from '../../src/ia/prompt.js';
 
@@ -66,6 +67,16 @@ test('Workers AI: lê o streaming, inclusive linha quebrada entre pedaços', asy
   assert.match(pedido.entrada.messages[0].content, /\[1\]\nDocumento: CIOT/);
   assert.doesNotMatch(pedido.entrada.messages[0].content, /ORDEM DE CONFIABILIDADE/, 'sem busca na web');
   assert.deepEqual(pedido.entrada.messages.at(-1), { role: 'user', content: 'Quem gera o CIOT?' });
+});
+
+test('Workers AI: pedaço numérico não se perde no streaming (site atual e módulo novo)', async () => {
+  const env = {
+    AI_MODEL: '@cf/teste',
+    AI: { run: async () => streamSSE(['data: {"response":"julgada em"}\n\n', 'data: {"response":2023}\n\n', 'data: [DONE]\n\n']) },
+  };
+  assert.equal(await generateAnswer(env, [{ role: 'user', content: 'Quando?' }], [], () => {}), 'julgada em 2023');
+  const r = await gerarResposta(env, HISTORICO, TRECHOS);
+  assert.equal(r.texto, 'julgada em 2023');
 });
 
 test('Workers AI com erro antes de responder (cota esgotada) cai no plano B', async () => {

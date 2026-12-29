@@ -33,8 +33,12 @@ jobs:
       - name: Testes de unidade e contratos
         run: npm run test:unidade
 
+      # Sem os secrets (por exemplo, em PR vindo de fork) o teste de ponta a ponta é pulado.
       - name: Testes de ponta a ponta (Worker local, sem IA)
         run: npm run test:e2e
+        env:
+          E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL }}
+          E2E_ADMIN_SENHA: ${{ secrets.E2E_ADMIN_SENHA }}
 
   segredos:
     name: Segredos (gitleaks)

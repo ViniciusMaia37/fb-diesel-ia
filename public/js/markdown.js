@@ -44,10 +44,32 @@ export function renderMarkdown(src) {
     if (list) out.push(`<${list.type}>${list.items.map((i) => `<li>${inline(i)}</li>`).join('')}</${list.type}>`);
     list = null;
   };
+  // Tabelas no formato | a | b |, com a linha |---|---| depois do cabeçalho
+  let table = [];
+  const cells = (l) => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+  const flushTable = () => {
+    if (!table.length) return;
+    const [head, sep, ...body] = table;
+    if (sep && /^[\s|:-]+$/.test(sep)) {
+      out.push(`<div class="md-table"><table><thead><tr>${cells(head).map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${body
+        .map((r) => `<tr>${cells(r).map((c) => `<td>${inline(c)}</td>`).join('')}</tr>`)
+        .join('')}</tbody></table></div>`);
+    } else {
+      out.push(`<p>${table.map(inline).join('<br>')}</p>`);
+    }
+    table = [];
+  };
 
   for (const raw of lines) {
     const line = raw.trimEnd();
     let m;
+    if (/^\s*\|.*\|\s*$/.test(line)) {
+      flushPara();
+      flushList();
+      table.push(line);
+      continue;
+    }
+    flushTable();
     if (!line.trim()) {
       flushPara();
       flushList();
@@ -76,6 +98,7 @@ export function renderMarkdown(src) {
       para.push(line.replace(/^>\s?/, ''));
     }
   }
+  flushTable();
   flushPara();
   flushList();
   return out.join('');

@@ -1,9 +1,9 @@
 ---
 titulo: ICMS monofásico sobre o diesel (LC 192/2022 e convênios CONFAZ)
 categoria: Tributário
-fonte: Lei Complementar nº 192/2022; Convênio ICMS nº 199/2022; Convênios ICMS 112/2025, 113/2025, 127/2026 e 128/2026; LC 87/1996
+fonte: Lei Complementar nº 192/2022; Convênio ICMS nº 199/2022; Convênios ICMS 112/2025, 113/2025 e 128/2026; LC 87/1996
 url: https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp192.htm
-verificado_em: 2026-11-27
+verificado_em: 2026-12-04
 ---
 
 ## Regra geral: incidência única (monofásica)
@@ -16,11 +16,17 @@ O regulamento da monofasia para diesel e biodiesel foi aprovado pelo **Convênio
 
 No regime monofásico a alíquota é **ad rem**: um valor fixo em reais por litro, igual em todos os estados, definido por convênio do CONFAZ (e não um percentual sobre o preço).
 
-Histórico recente do valor para diesel e biodiesel:
+Valores para diesel e biodiesel, por período de vigência:
 
-- **2025:** R$ 1,12 por litro.
-- **A partir de 01/01/2026:** R$ 1,17 por litro (Convênios ICMS 112/2025 e 113/2025).
-- **Atualização em 2026:** os Convênios ICMS 127/2026 e 128/2026 elevaram o valor para **R$ 1,30 por litro**. *Atenção: confirmar a data exata de início de vigência no portal do CONFAZ antes de usar em cálculos.*
+| Período de vigência | Valor por litro | Norma |
+|---|---|---|
+| 2025 | R$ 1,12 | Convênios anteriores |
+| **De 01/01/2026 a 31/01/2027 (valor vigente em dezembro de 2026)** | **R$ 1,17** | Convênios ICMS 112/2025 e 113/2025 |
+| **A partir de 01/02/2027 (aumento já aprovado, ainda não vigente)** | **R$ 1,30** | Convênio ICMS 128/2026 (altera o Convênio 199/2022) |
+
+- Até 31/01/2027, use **R$ 1,17 por litro** nos cálculos. O valor de **R$ 1,30** só vale para abastecimentos a partir de **01/02/2027**: não é o valor atual.
+- O Convênio ICMS 128/2026 foi aprovado pelo CONFAZ em 27/10/2026 e eleva o diesel e o biodiesel de R$ 1,17 para R$ 1,30 por litro (+11,1%). O Convênio ICMS 127/2026, da mesma reunião, trata da **gasolina** (R$ 1,64 por litro a partir de 01/02/2027), não do diesel.
+- O CONFAZ informou que os estados avaliam reduzir o reajuste do diesel por causa da instabilidade internacional. *Atenção: confirme no portal do CONFAZ, antes de 01/02/2027, se o valor de R$ 1,30 foi mantido.*
 
 Os Convênios ICMS 129/2026 e 130/2026 estendem o regime monofásico às **correntes** de diesel e gasolina a partir de 01/03/2027.
 
@@ -42,3 +48,4 @@ Pontos de atenção:
 - Convênios ICMS (CONFAZ): https://www.confaz.fazenda.gov.br/legislacao/convenios
 - LC 87/1996 (Lei Kandir): https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp87.htm
 - Notícia Comsefaz sobre valores de 2026: https://comsefaz.org.br/novo/confaz-atualiza-aliquotas-ad-rem-sobre-combustiveis-para-2026/
+- Nota Comsefaz sobre os valores de 2027 (Convênios 127 e 128/2026): https://comsefaz.org.br/novo/wp-content/uploads/2026/10/Nota-ad-rem-2027-1.pdf

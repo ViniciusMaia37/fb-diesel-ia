@@ -17,7 +17,8 @@
   "ai": { "binding": "AI" },
 
   // Banco e login: Supabase. A chave publicável é pública por definição (o RLS protege os dados).
-  // A chave secreta NÃO fica aqui: vai como secret (npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY).
+  // A chave secreta do Supabase NÃO fica no Worker nem nas máquinas: só a Edge Function pl-admin-usuarios a usa,
+  // injetada pelo próprio Supabase. O Worker não tem nenhum secret.
   "vars": {
     "AI_MODE": "on",
     "AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
@@ -29,7 +30,7 @@
   "observability": { "enabled": true },
 
   // Ambiente de teste local, sem IA (não precisa de login no Cloudflare): wrangler dev --env test
-  // Usa o mesmo Supabase; a chave secreta vem do arquivo .dev.vars.
+  // Usa o mesmo Supabase, só com a chave publicável. O e2e entra com o admin de teste (E2E_ADMIN_* no .dev.vars).
   "env": {
     "test": {
       "vars": {
